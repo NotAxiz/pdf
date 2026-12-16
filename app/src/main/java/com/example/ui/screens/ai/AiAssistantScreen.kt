@@ -106,8 +106,11 @@ fun AiAssistantScreen(
             Text("PDF AI Assistant", style = MaterialTheme.typography.titleLarge)
             Text(
               text =
-                if (state.isLiveGeminiEnabled) "Connected to Gemini"
-                else "Sample Preview Mode • ${state.aiLanguage}",
+                if (state.isLiveGeminiEnabled) "Connected to Gemini • ${state.summaryDetail.label}"
+                else {
+                  val langLabel = if (state.autoDetectLanguage) "Auto-lang" else state.aiLanguage
+                  "Sample Preview Mode • $langLabel • ${state.explanationStyle.label}"
+                },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -6,11 +6,15 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.Constraints
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.data.DocumentRepository
+import com.example.data.local.PreferencesRepository
+import com.example.data.notifications.FolioNotificationCategory
+import com.example.data.notifications.FolioNotificationManager
 import com.example.data.pdf.CompressionPreviewResult
 import com.example.data.pdf.ImageExportFormat
 import com.example.data.pdf.PdfComparisonResult
@@ -20,8 +24,10 @@ import com.example.data.pdf.PdfReaderEngine
 import com.example.data.pdf.PdfSecurityEngine
 import com.example.data.pdf.PdfWorkspaceStorage
 import com.example.data.work.PdfBatchWorker
+import com.example.domain.model.AppPreferences
 import com.example.domain.model.CompressionPreset
 import com.example.domain.model.ImageScaleMode
+import com.example.domain.model.OutputNamingPattern
 import com.example.domain.model.PageOrientation
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfPageSize
@@ -33,6 +39,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +57,7 @@ import kotlinx.coroutines.withContext
 data class ToolsUiState(
   val documents: List<PdfDocumentItem> = emptyList(),
   val signatures: List<SignatureAsset> = emptyList(),
+  val preferences: AppPreferences = AppPreferences(),
   val isProcessing: Boolean = false,
   val progressText: String? = null,
   val resultDocument: PdfDocumentItem? = null,
@@ -63,6 +73,8 @@ data class ToolsUiState(
 class ToolsViewModel @Inject constructor(
   @ApplicationContext private val context: Context,
   private val repository: DocumentRepository,
+  private val preferencesRepository: PreferencesRepository,
+  private val notificationManager: FolioNotificationManager,
   private val storage: PdfWorkspaceStorage,
   private val readerEngine: PdfReaderEngine,
   private val pageToolsEngine: PdfPageToolsEngine,
@@ -87,6 +99,7 @@ class ToolsViewModel @Inject constructor(
     combine(
         repository.observeAllDocuments(),
         repository.observeSignatures(),
+        preferencesRepository.preferences,
         isProcessing,
         progressText,
         resultDocument,
@@ -101,15 +114,16 @@ class ToolsViewModel @Inject constructor(
         ToolsUiState(
           documents = arr[0] as List<PdfDocumentItem>,
           signatures = arr[1] as List<SignatureAsset>,
-          isProcessing = arr[2] as Boolean,
-          progressText = arr[3] as String?,
-          resultDocument = arr[4] as PdfDocumentItem?,
-          compressionPreview = arr[5] as CompressionPreviewResult?,
-          comparisonResult = arr[6] as PdfComparisonResult?,
-          extractedTextResult = arr[7] as String?,
-          exportedFiles = arr[8] as List<File>,
-          batchWorkInfo = arr[9] as WorkInfo?,
-          statusMessage = arr[10] as String?,
+          preferences = arr[2] as AppPreferences,
+          isProcessing = arr[3] as Boolean,
+          progressText = arr[4] as String?,
+          resultDocument = arr[5] as PdfDocumentItem?,
+          compressionPreview = arr[6] as CompressionPreviewResult?,
+          comparisonResult = arr[7] as PdfComparisonResult?,
+          extractedTextResult = arr[8] as String?,
+          exportedFiles = arr[9] as List<File>,
+          batchWorkInfo = arr[10] as WorkInfo?,
+          statusMessage = arr[11] as String?,
         )
       }
       .stateIn(
@@ -117,6 +131,22 @@ class ToolsViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = ToolsUiState(),
       )
+
+  fun formatOutputName(
+    baseName: String,
+    suffix: String,
+    prefs: AppPreferences = uiState.value.preferences,
+  ): String {
+    val cleanBase = baseName.removeSuffix(".pdf").ifBlank { "Document" }
+    return when (prefs.outputNamingPattern) {
+      OutputNamingPattern.PREFIX_NAME -> "${prefs.fileNamePrefix}${cleanBase}_$suffix"
+      OutputNamingPattern.NAME_SUFFIX -> "${cleanBase}_$suffix"
+      OutputNamingPattern.NAME_TIMESTAMP -> {
+        val stamp = SimpleDateFormat("MMdd_HHmm", Locale.US).format(Date())
+        "${cleanBase}_${suffix}_$stamp"
+      }
+    }
+  }
 
   fun resetTransientResults() {
     resultDocument.value = null
@@ -257,14 +287,28 @@ class ToolsViewModel @Inject constructor(
     overwriteOriginal: Boolean,
   ) {
     val preview = compressionPreview.value ?: return
+    val allowOverwrite = overwriteOriginal && !uiState.value.preferences.preserveOriginals
     launchToolTask("Saving compressed PDF...") {
-      conversionEngine.commitCompressedPdf(preview, doc, outputName, overwriteOriginal)
+      conversionEngine.commitCompressedPdf(preview, doc, outputName, allowOverwrite)
         .onSuccess { saved ->
           compressionPreview.value = null
           resultDocument.value = saved
           statusMessage.value = "Saved compressed PDF \"${saved.title}\""
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.PROCESSING_COMPLETED,
+            "Compression complete",
+            "Saved \"${saved.title}\"",
+          )
         }
-        .onFailure { statusMessage.value = it.localizedMessage ?: "Save failed" }
+        .onFailure {
+          val msg = it.localizedMessage ?: "Save failed"
+          statusMessage.value = msg
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.PROCESSING_FAILED,
+            "Compression failed",
+            msg,
+          )
+        }
     }
   }
 
@@ -322,8 +366,21 @@ class ToolsViewModel @Inject constructor(
         .onSuccess { res ->
           resultDocument.value = res
           statusMessage.value = "Created \"${res.title}\""
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.CONVERSION_COMPLETED,
+            "Images converted to PDF",
+            "Created \"${res.title}\"",
+          )
         }
-        .onFailure { statusMessage.value = it.localizedMessage ?: "Conversion failed" }
+        .onFailure {
+          val msg = it.localizedMessage ?: "Conversion failed"
+          statusMessage.value = msg
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.PROCESSING_FAILED,
+            "Image conversion failed",
+            msg,
+          )
+        }
     }
   }
 
@@ -333,6 +390,11 @@ class ToolsViewModel @Inject constructor(
         .onSuccess { files ->
           exportedFiles.value = files
           statusMessage.value = "Exported ${files.size} ${format.name} images"
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.CONVERSION_COMPLETED,
+            "PDF exported as images",
+            "Saved ${files.size} ${format.name} files",
+          )
         }
         .onFailure { statusMessage.value = it.localizedMessage ?: "Export failed" }
     }
@@ -344,6 +406,11 @@ class ToolsViewModel @Inject constructor(
         .onSuccess { res ->
           resultDocument.value = res
           statusMessage.value = "Created \"${res.title}\""
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.CONVERSION_COMPLETED,
+            "Text converted to PDF",
+            "Created \"${res.title}\"",
+          )
         }
         .onFailure { statusMessage.value = it.localizedMessage ?: "Conversion failed" }
     }
@@ -355,6 +422,11 @@ class ToolsViewModel @Inject constructor(
         .onSuccess { res ->
           resultDocument.value = res
           statusMessage.value = "Created \"${res.title}\""
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.CONVERSION_COMPLETED,
+            "HTML converted to PDF",
+            "Created \"${res.title}\"",
+          )
         }
         .onFailure { statusMessage.value = it.localizedMessage ?: "Conversion failed" }
     }
@@ -367,6 +439,11 @@ class ToolsViewModel @Inject constructor(
           exportedFiles.value = listOf(file)
           extractedTextResult.value = text
           statusMessage.value = "Extracted text to ${file.name}"
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.CONVERSION_COMPLETED,
+            "Text extracted",
+            "Saved ${file.name}",
+          )
         }
         .onFailure { statusMessage.value = it.localizedMessage ?: "Extraction failed" }
     }
@@ -378,6 +455,11 @@ class ToolsViewModel @Inject constructor(
         .onSuccess { file ->
           exportedFiles.value = listOf(file)
           statusMessage.value = "Exported ${file.name}"
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.CONVERSION_COMPLETED,
+            "DOCX export complete",
+            "Saved ${file.name}",
+          )
         }
         .onFailure { statusMessage.value = it.localizedMessage ?: "DOCX export failed" }
     }
@@ -391,6 +473,13 @@ class ToolsViewModel @Inject constructor(
           statusMessage.value =
             if (files.isEmpty()) "No embedded raster images found in this PDF"
             else "Extracted ${files.size} images"
+          if (files.isNotEmpty()) {
+            notificationManager.notifyIfEnabled(
+              FolioNotificationCategory.CONVERSION_COMPLETED,
+              "Images extracted",
+              "Extracted ${files.size} image(s) from ${doc.title}",
+            )
+          }
         }
         .onFailure { statusMessage.value = it.localizedMessage ?: "Extraction failed" }
     }
@@ -404,8 +493,21 @@ class ToolsViewModel @Inject constructor(
         .onSuccess { res ->
           resultDocument.value = res
           statusMessage.value = "Searchable OCR PDF saved as \"${res.title}\""
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.OCR_COMPLETED,
+            "OCR complete",
+            "Searchable PDF \"${res.title}\" is ready",
+          )
         }
-        .onFailure { statusMessage.value = it.localizedMessage ?: "OCR failed" }
+        .onFailure {
+          val msg = it.localizedMessage ?: "OCR failed"
+          statusMessage.value = msg
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.PROCESSING_FAILED,
+            "OCR failed",
+            msg,
+          )
+        }
     }
   }
 
@@ -499,8 +601,13 @@ class ToolsViewModel @Inject constructor(
 
   fun enqueueBatch(mode: String, docs: List<PdfDocumentItem>, preset: CompressionPreset) {
     if (docs.isEmpty()) return
+    val constraints =
+      Constraints.Builder()
+        .setRequiresBatteryNotLow(uiState.value.preferences.batterySafeBackgroundWork)
+        .build()
     val request =
       OneTimeWorkRequestBuilder<PdfBatchWorker>()
+        .setConstraints(constraints)
         .setInputData(
           workDataOf(
             PdfBatchWorker.KEY_MODE to mode,

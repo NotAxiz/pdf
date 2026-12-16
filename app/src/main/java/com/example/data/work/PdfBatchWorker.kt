@@ -7,6 +7,8 @@ import androidx.work.Data
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.example.data.local.PdfDocumentDao
+import com.example.data.notifications.FolioNotificationCategory
+import com.example.data.notifications.FolioNotificationManager
 import com.example.data.pdf.PdfConversionAndCompressionEngine
 import com.example.domain.model.CompressionPreset
 import dagger.assisted.Assisted
@@ -18,6 +20,7 @@ class PdfBatchWorker @AssistedInject constructor(
   @Assisted params: WorkerParameters,
   private val documentDao: PdfDocumentDao,
   private val conversionEngine: PdfConversionAndCompressionEngine,
+  private val notificationManager: FolioNotificationManager,
 ) : CoroutineWorker(appContext, params) {
 
   companion object {
@@ -48,6 +51,12 @@ class PdfBatchWorker @AssistedInject constructor(
           KEY_CURRENT_TITLE to doc.title,
         )
       )
+      notificationManager.notifyIfEnabled(
+        category = FolioNotificationCategory.BACKGROUND_PROGRESS,
+        title = "Batch $mode (${index + 1}/$total)",
+        message = "Processing ${doc.title}...",
+        notificationId = 201,
+      )
       when (mode) {
         "OCR" -> {
           val res =
@@ -75,6 +84,26 @@ class PdfBatchWorker @AssistedInject constructor(
         }
       }
     }
+
+    if (processed > 0) {
+      val cat =
+        if (mode == "OCR") FolioNotificationCategory.OCR_COMPLETED
+        else FolioNotificationCategory.PROCESSING_COMPLETED
+      notificationManager.notifyIfEnabled(
+        category = cat,
+        title = "Batch $mode Finished",
+        message = "Processed $processed of $total PDF document(s).",
+        notificationId = 202,
+      )
+    } else {
+      notificationManager.notifyIfEnabled(
+        category = FolioNotificationCategory.PROCESSING_FAILED,
+        title = "Batch $mode Failed",
+        message = "No documents could be processed.",
+        notificationId = 203,
+      )
+    }
+
     return Result.success(
       Data.Builder()
         .putInt(KEY_PROCESSED_COUNT, processed)

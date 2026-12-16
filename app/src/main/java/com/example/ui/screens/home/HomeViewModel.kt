@@ -7,6 +7,7 @@ import com.example.data.DocumentRepository
 import com.example.data.local.PreferencesRepository
 import com.example.data.pdf.PdfWorkspaceStorage
 import com.example.domain.model.AppPreferences
+import com.example.domain.model.FileViewMode
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfPageSize
 import com.example.domain.model.PdfToolId
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -49,6 +51,12 @@ class HomeViewModel @Inject constructor(
   private val isBusy = MutableStateFlow(false)
   private val statusMessage = MutableStateFlow<String?>(null)
   private val storageRefresh = MutableStateFlow(0)
+
+  init {
+    viewModelScope.launch {
+      isGridView.value = preferencesRepository.preferences.first().defaultFileView == FileViewMode.GRID
+    }
+  }
 
   @OptIn(ExperimentalCoroutinesApi::class)
   private val recentDocsFlow =

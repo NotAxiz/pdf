@@ -5,11 +5,16 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.DocumentRepository
 import com.example.data.ai.AiRepository
 import com.example.data.local.PreferencesRepository
+import com.example.data.notifications.FolioNotificationCategory
+import com.example.data.notifications.FolioNotificationManager
 import com.example.data.pdf.PdfReaderEngine
 import com.example.domain.model.AiActionType
+import com.example.domain.model.AiExplanationStyle
 import com.example.domain.model.AiMessage
 import com.example.domain.model.AiResponseLength
+import com.example.domain.model.AiSummaryDetail
 import com.example.domain.model.AiUiState
+import com.example.domain.model.AppPreferences
 import com.example.domain.model.PdfDocumentItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
@@ -19,6 +24,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -39,6 +47,11 @@ data class AiAssistantUiState(
   val aiEnabled: Boolean = true,
   val aiLanguage: String = "English",
   val responseLength: AiResponseLength = AiResponseLength.BALANCED,
+  val summaryDetail: AiSummaryDetail = AiSummaryDetail.SECTION_OVERVIEW,
+  val explanationStyle: AiExplanationStyle = AiExplanationStyle.PLAIN_LANGUAGE,
+  val includeDocumentContext: Boolean = true,
+  val includePageReferences: Boolean = true,
+  val autoDetectLanguage: Boolean = false,
   val requireUploadConsent: Boolean = true,
   val consentGrantedForSession: Boolean = false,
   val pendingAction: PendingAiAction? = null,
@@ -49,6 +62,7 @@ data class AiAssistantUiState(
 class AiAssistantViewModel @Inject constructor(
   documentRepository: DocumentRepository,
   private val preferencesRepository: PreferencesRepository,
+  private val notificationManager: FolioNotificationManager,
   private val pdfReaderEngine: PdfReaderEngine,
   private val aiRepository: AiRepository,
 ) : ViewModel() {
@@ -61,6 +75,19 @@ class AiAssistantViewModel @Inject constructor(
   private val consentGrantedState = MutableStateFlow(false)
   private val pendingActionState = MutableStateFlow<PendingAiAction?>(null)
   private var initializedFromArgs = false
+
+  init {
+    viewModelScope.launch {
+      preferencesRepository.preferences
+        .map { it.aiHistoryClearedAt }
+        .distinctUntilChanged()
+        .drop(1)
+        .collect {
+          messagesState.value = emptyList()
+          aiRunState.value = AiUiState.Idle
+        }
+    }
+  }
 
   val uiState: StateFlow<AiAssistantUiState> =
     combine(
@@ -76,7 +103,7 @@ class AiAssistantViewModel @Inject constructor(
       ) { values ->
         @Suppress("UNCHECKED_CAST")
         val docs = values[0] as List<PdfDocumentItem>
-        val prefs = values[1] as com.example.domain.model.AppPreferences
+        val prefs = values[1] as AppPreferences
         val targetId = values[2] as Long?
         @Suppress("UNCHECKED_CAST")
         val range = values[3] as Pair<Int, Int>
@@ -104,6 +131,11 @@ class AiAssistantViewModel @Inject constructor(
           aiEnabled = prefs.aiEnabled,
           aiLanguage = prefs.aiLanguage,
           responseLength = prefs.aiResponseLength,
+          summaryDetail = prefs.aiSummaryDetail,
+          explanationStyle = prefs.aiExplanationStyle,
+          includeDocumentContext = prefs.aiIncludeDocumentContext,
+          includePageReferences = prefs.aiIncludePageReferences,
+          autoDetectLanguage = prefs.aiAutoDetectLanguage,
           requireUploadConsent = prefs.requireUploadConsent,
           consentGrantedForSession = consented,
           pendingAction = pending,
@@ -195,7 +227,7 @@ class AiAssistantViewModel @Inject constructor(
     viewModelScope.launch {
       runCatching {
         val pagesText =
-          if (doc != null) {
+          if (doc != null && current.includeDocumentContext) {
             pdfReaderEngine.extractAllPagesText(File(doc.filePath), maxPages = 60)
           } else {
             emptyList()
@@ -214,11 +246,21 @@ class AiAssistantViewModel @Inject constructor(
           pageRange = range,
           language = current.aiLanguage,
           responseLength = current.responseLength,
+          summaryDetail = current.summaryDetail,
+          explanationStyle = current.explanationStyle,
+          includeDocumentContext = current.includeDocumentContext,
+          includePageReferences = current.includePageReferences,
+          autoDetectLanguage = current.autoDetectLanguage,
         )
       }
         .onSuccess { response ->
           messagesState.update { it + response }
           aiRunState.value = AiUiState.Success(response)
+          notificationManager.notifyIfEnabled(
+            FolioNotificationCategory.AI_COMPLETED,
+            "AI ${action.label} ready",
+            "Completed analysis for \"${doc?.title ?: "your excerpt"}\"",
+          )
         }
         .onFailure { err ->
           aiRunState.value = AiUiState.Error(err.localizedMessage ?: "Failed to analyze document.")

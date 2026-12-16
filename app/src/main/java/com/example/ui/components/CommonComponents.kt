@@ -66,6 +66,7 @@ import com.example.R
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfPageSize
 import com.example.domain.model.StorageUsageInfo
+import com.example.domain.model.ThumbnailSizePref
 import java.io.File
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -80,6 +81,11 @@ fun DocumentGridCard(
   onToggleStar: () -> Unit,
   onMoreClick: () -> Unit,
   modifier: Modifier = Modifier,
+  showExtension: Boolean = false,
+  showFileSize: Boolean = true,
+  showModifiedDate: Boolean = true,
+  hideThumbnail: Boolean = false,
+  thumbnailSize: ThumbnailSizePref = ThumbnailSizePref.MEDIUM,
 ) {
   val haptics = LocalHapticFeedback.current
   Card(
@@ -113,12 +119,12 @@ fun DocumentGridCard(
       Box(
         modifier =
           Modifier.fillMaxWidth()
-            .aspectRatio(0.82f)
+            .aspectRatio(thumbnailSize.gridAspect)
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.Center,
       ) {
-        if (!document.thumbnailPath.isNullOrBlank() && File(document.thumbnailPath).exists()) {
+        if (!hideThumbnail && !document.thumbnailPath.isNullOrBlank() && File(document.thumbnailPath).exists()) {
           AsyncImage(
             model = File(document.thumbnailPath),
             contentDescription = "${document.title} preview",
@@ -206,8 +212,12 @@ fun DocumentGridCard(
       }
 
       Spacer(modifier = Modifier.height(10.dp))
+      val displayTitle =
+        if (showExtension && !document.title.endsWith(".pdf", ignoreCase = true)) {
+          "${document.title}.pdf"
+        } else document.title
       Text(
-        text = document.title,
+        text = displayTitle,
         style = MaterialTheme.typography.titleSmall,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -218,8 +228,15 @@ fun DocumentGridCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
+        val metaText =
+          listOfNotNull(
+              formatFileSize(document.fileSizeBytes).takeIf { showFileSize },
+              formatRelativeDate(document.modifiedAt).takeIf { showModifiedDate },
+            )
+            .joinToString(" • ")
+            .ifBlank { "${document.pageCount} pages" }
         Text(
-          text = "${formatFileSize(document.fileSizeBytes)} • ${formatRelativeDate(document.lastOpenedAt)}",
+          text = metaText,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
@@ -252,6 +269,11 @@ fun DocumentListRow(
   onToggleStar: () -> Unit,
   onMoreClick: () -> Unit,
   modifier: Modifier = Modifier,
+  showExtension: Boolean = false,
+  showFileSize: Boolean = true,
+  showModifiedDate: Boolean = true,
+  hideThumbnail: Boolean = false,
+  thumbnailSize: ThumbnailSizePref = ThumbnailSizePref.MEDIUM,
 ) {
   val haptics = LocalHapticFeedback.current
   Surface(
@@ -297,12 +319,12 @@ fun DocumentListRow(
 
       Box(
         modifier =
-          Modifier.size(width = 48.dp, height = 62.dp)
+          Modifier.size(width = thumbnailSize.listDp.dp, height = (thumbnailSize.listDp * 1.28f).toInt().dp)
             .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.Center,
       ) {
-        if (!document.thumbnailPath.isNullOrBlank() && File(document.thumbnailPath).exists()) {
+        if (!hideThumbnail && !document.thumbnailPath.isNullOrBlank() && File(document.thumbnailPath).exists()) {
           AsyncImage(
             model = File(document.thumbnailPath),
             contentDescription = "${document.title} thumbnail",
@@ -324,27 +346,39 @@ fun DocumentListRow(
       Spacer(modifier = Modifier.width(12.dp))
 
       Column(modifier = Modifier.weight(1f)) {
+        val displayTitle =
+          if (showExtension && !document.title.endsWith(".pdf", ignoreCase = true)) {
+            "${document.title}.pdf"
+          } else document.title
         Text(
-          text = document.title,
+          text = displayTitle,
           style = MaterialTheme.typography.titleSmall,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(3.dp))
+        val subLine =
+          listOfNotNull(
+              "${document.pageCount} pages",
+              formatFileSize(document.fileSizeBytes).takeIf { showFileSize },
+              document.folderName,
+            )
+            .joinToString(" • ")
         Text(
-          text =
-            "${document.pageCount} pages • ${formatFileSize(document.fileSizeBytes)} • ${document.folderName}",
+          text = subLine,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-          text = "Opened ${formatRelativeDate(document.lastOpenedAt)}",
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-        )
+        if (showModifiedDate) {
+          Spacer(modifier = Modifier.height(2.dp))
+          Text(
+            text = "Modified ${formatRelativeDate(document.modifiedAt)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+          )
+        }
       }
 
       if (!isSelectionMode) {
@@ -653,6 +687,7 @@ fun DeleteConfirmDialog(
 fun FileDetailsDialog(
   document: PdfDocumentItem,
   onDismiss: () -> Unit,
+  onOpenDocument: (() -> Unit)? = null,
 ) {
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -668,7 +703,24 @@ fun FileDetailsDialog(
         DetailRow("Path", document.filePath)
       }
     },
-    confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    confirmButton = {
+      if (onOpenDocument != null) {
+        Button(
+          onClick = {
+            onDismiss()
+            onOpenDocument()
+          }
+        ) {
+          Text("Open PDF")
+        }
+      } else {
+        TextButton(onClick = onDismiss) { Text("Close") }
+      }
+    },
+    dismissButton =
+      if (onOpenDocument != null) {
+        { TextButton(onClick = onDismiss) { Text("Close") } }
+      } else null,
   )
 }
 

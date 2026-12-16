@@ -386,7 +386,9 @@ class PdfWorkspaceStorage @Inject constructor(
   suspend fun getStorageUsage(documentCount: Int): StorageUsageInfo =
     withContext(Dispatchers.IO) {
       val workspaceBytes = directorySize(documentsRoot) + directorySize(exportsRoot) + directorySize(signaturesRoot)
-      val cacheBytes = directorySize(thumbnailsRoot) + directorySize(tempRoot) + directorySize(context.cacheDir)
+      val thumbBytes = directorySize(thumbnailsRoot)
+      val tempBytes = directorySize(tempRoot)
+      val cacheBytes = thumbBytes + tempBytes + directorySize(context.cacheDir)
       val stat = StatFs(Environment.getDataDirectory().path)
       StorageUsageInfo(
         workspaceBytes = workspaceBytes,
@@ -394,7 +396,33 @@ class PdfWorkspaceStorage @Inject constructor(
         availableDeviceBytes = stat.availableBytes,
         totalDeviceBytes = stat.totalBytes,
         documentCount = documentCount,
+        thumbnailCacheBytes = thumbBytes,
+        tempBytes = tempBytes,
       )
+    }
+
+  suspend fun autoTrimCacheIfNeeded(maxCacheMb: Int): Long =
+    withContext(Dispatchers.IO) {
+      val maxBytes = maxCacheMb.coerceAtLeast(16) * 1024L * 1024L
+      val tempBytes = directorySize(tempRoot)
+      val thumbBytes = directorySize(thumbnailsRoot)
+      var freed = 0L
+      if (tempBytes + thumbBytes > maxBytes) {
+        freed += clearTemporaryFiles()
+        if (directorySize(thumbnailsRoot) > maxBytes) {
+          val files = thumbnailsRoot.listFiles()?.sortedBy { it.lastModified() }.orEmpty()
+          var remaining = directorySize(thumbnailsRoot)
+          for (f in files) {
+            if (remaining <= maxBytes) break
+            val len = f.length()
+            if (f.delete()) {
+              remaining -= len
+              freed += len
+            }
+          }
+        }
+      }
+      freed
     }
 
   suspend fun clearTemporaryFiles(): Long =
@@ -410,7 +438,6 @@ class PdfWorkspaceStorage @Inject constructor(
       val freed = directorySize(thumbnailsRoot) + directorySize(tempRoot)
       tempRoot.deleteRecursively()
       tempRoot.mkdirs()
-      // Only delete thumbnails not referenced, or clear all and let them lazily regenerate
       thumbnailsRoot.listFiles()?.forEach { it.delete() }
       freed
     }

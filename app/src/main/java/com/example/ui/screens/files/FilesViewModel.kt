@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.Constraints
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
@@ -17,6 +18,7 @@ import com.example.data.pdf.PdfWorkspaceStorage
 import com.example.data.work.PdfBatchWorker
 import com.example.domain.model.AppPreferences
 import com.example.domain.model.CompressionPreset
+import com.example.domain.model.FileViewMode
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.SavedFolderItem
 import com.example.domain.model.SortBy
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,6 +84,15 @@ class FilesViewModel @Inject constructor(
   private val statusMessage = MutableStateFlow<String?>(null)
   private val refreshSignal = MutableStateFlow(0)
 
+  init {
+    viewModelScope.launch {
+      val prefs = preferencesRepository.preferences.first()
+      sortBy.value = prefs.defaultSortBy
+      sortAscending.value = prefs.defaultSortAscending
+      isGridView.value = prefs.defaultFileView == FileViewMode.GRID
+    }
+  }
+
   val uiState: StateFlow<FilesUiState> =
     combine(
         repository.observeAllDocuments(),
@@ -120,7 +132,8 @@ class FilesViewModel @Inject constructor(
         val filtered =
           allDocs
             .filter { doc ->
-              (folder == "All" || doc.folderName.equals(folder, ignoreCase = true)) &&
+              (prefs.showHiddenFiles || !doc.title.startsWith(".")) &&
+                (folder == "All" || doc.folderName.equals(folder, ignoreCase = true)) &&
                 (query.isBlank() ||
                   doc.title.contains(query, ignoreCase = true) ||
                   doc.folderName.contains(query, ignoreCase = true))
@@ -388,13 +401,19 @@ class FilesViewModel @Inject constructor(
   fun enqueueBatchWork(mode: String) {
     val ids = selectedIds.value.toLongArray()
     if (ids.isEmpty()) return
+    val prefs = uiState.value.preferences
+    val constraints =
+      Constraints.Builder()
+        .setRequiresBatteryNotLow(prefs.batterySafeBackgroundWork)
+        .build()
     val request =
       OneTimeWorkRequestBuilder<PdfBatchWorker>()
+        .setConstraints(constraints)
         .setInputData(
           workDataOf(
             PdfBatchWorker.KEY_MODE to mode,
             PdfBatchWorker.KEY_DOC_IDS to ids,
-            PdfBatchWorker.KEY_PRESET to CompressionPreset.RECOMMENDED.name,
+            PdfBatchWorker.KEY_PRESET to prefs.defaultCompressionPreset.name,
           )
         )
         .build()
@@ -414,6 +433,7 @@ class FilesViewModel @Inject constructor(
 
   private suspend fun querySafFolder(treeUri: Uri): List<ExternalSafEntry> =
     withContext(Dispatchers.IO) {
+      val showHidden = preferencesRepository.preferences.first().showHiddenFiles
       runCatching {
         val docId = DocumentsContract.getTreeDocumentId(treeUri)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
@@ -435,7 +455,11 @@ class FilesViewModel @Inject constructor(
             val name = c.getString(nameIdx) ?: "File"
             val mime = c.getString(mimeIdx) ?: ""
             val size = if (sizeIdx >= 0) c.getLong(sizeIdx) else 0L
-            if (mime != DocumentsContract.Document.MIME_TYPE_DIR && isSupportedImport(name, mime)) {
+            if (
+              mime != DocumentsContract.Document.MIME_TYPE_DIR &&
+                (showHidden || !name.startsWith(".")) &&
+                isSupportedImport(name, mime)
+            ) {
               val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
               results.add(ExternalSafEntry(childUri, name, mime, size))
             }

@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.model.OpenBehavior
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfToolId
 import com.example.ui.components.CreateBlankPdfDialog
@@ -119,16 +120,16 @@ fun HomeScreen(
   }
 
   val quickTools =
-    remember {
-      listOf(
-        PdfToolId.MERGE,
-        PdfToolId.COMPRESS,
-        PdfToolId.IMAGES_TO_PDF,
-        PdfToolId.SPLIT,
-        PdfToolId.PROTECT,
-        PdfToolId.OCR_PDF,
-      )
+    remember(state.preferences.quickAccessTools) {
+      state.preferences.quickAccessTools.toList()
     }
+  val openDocumentByPreference: (PdfDocumentItem) -> Unit = { doc ->
+    when (state.preferences.defaultOpenBehavior) {
+      OpenBehavior.RESUME_LAST_PAGE -> onOpenDocument(doc.id, doc.lastReadPage)
+      OpenBehavior.ALWAYS_FIRST_PAGE -> onOpenDocument(doc.id, 0)
+      OpenBehavior.SHOW_DETAILS_FIRST -> detailsDoc = doc
+    }
+  }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -264,11 +265,16 @@ fun HomeScreen(
               document = doc,
               isSelectionMode = false,
               isSelected = false,
-              onClick = { onOpenDocument(doc.id, doc.lastReadPage) },
+              onClick = { openDocumentByPreference(doc) },
               onLongClick = { actionDoc = doc },
               onTogglePin = { viewModel.togglePin(doc) },
               onToggleStar = { viewModel.toggleStar(doc) },
               onMoreClick = { actionDoc = doc },
+              showExtension = state.preferences.showFileExtensions,
+              showFileSize = state.preferences.showFileSizes,
+              showModifiedDate = state.preferences.showModificationDates,
+              hideThumbnail = state.preferences.hideSensitiveThumbnails,
+              thumbnailSize = state.preferences.thumbnailSize,
             )
           }
         }
@@ -347,11 +353,16 @@ fun HomeScreen(
                     document = doc,
                     isSelectionMode = false,
                     isSelected = false,
-                    onClick = { onOpenDocument(doc.id, doc.lastReadPage) },
+                    onClick = { openDocumentByPreference(doc) },
                     onLongClick = { actionDoc = doc },
                     onTogglePin = { viewModel.togglePin(doc) },
                     onToggleStar = { viewModel.toggleStar(doc) },
                     onMoreClick = { actionDoc = doc },
+                    showExtension = state.preferences.showFileExtensions,
+                    showFileSize = state.preferences.showFileSizes,
+                    showModifiedDate = state.preferences.showModificationDates,
+                    hideThumbnail = state.preferences.hideSensitiveThumbnails,
+                    thumbnailSize = state.preferences.thumbnailSize,
                     modifier = Modifier.width(164.dp),
                   )
                 }
@@ -371,11 +382,16 @@ fun HomeScreen(
                     document = doc,
                     isSelectionMode = false,
                     isSelected = false,
-                    onClick = { onOpenDocument(doc.id, doc.lastReadPage) },
+                    onClick = { openDocumentByPreference(doc) },
                     onLongClick = { actionDoc = doc },
                     onTogglePin = { viewModel.togglePin(doc) },
                     onToggleStar = { viewModel.toggleStar(doc) },
                     onMoreClick = { actionDoc = doc },
+                    showExtension = state.preferences.showFileExtensions,
+                    showFileSize = state.preferences.showFileSizes,
+                    showModifiedDate = state.preferences.showModificationDates,
+                    hideThumbnail = state.preferences.hideSensitiveThumbnails,
+                    thumbnailSize = state.preferences.thumbnailSize,
                     modifier = Modifier.width(164.dp),
                   )
                 }
@@ -406,7 +422,8 @@ fun HomeScreen(
             )
           }
         } else if (state.isGridView) {
-          val rows = state.recentDocuments.chunked(2)
+          val cols = state.preferences.gridColumnCount.coerceIn(2, 4)
+          val rows = state.recentDocuments.chunked(cols)
           items(rows, key = { "grid_${it.first().id}" }) { rowDocs ->
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -417,15 +434,20 @@ fun HomeScreen(
                   document = doc,
                   isSelectionMode = false,
                   isSelected = false,
-                  onClick = { onOpenDocument(doc.id, doc.lastReadPage) },
+                  onClick = { openDocumentByPreference(doc) },
                   onLongClick = { actionDoc = doc },
                   onTogglePin = { viewModel.togglePin(doc) },
                   onToggleStar = { viewModel.toggleStar(doc) },
                   onMoreClick = { actionDoc = doc },
+                  showExtension = state.preferences.showFileExtensions,
+                  showFileSize = state.preferences.showFileSizes,
+                  showModifiedDate = state.preferences.showModificationDates,
+                  hideThumbnail = state.preferences.hideSensitiveThumbnails,
+                  thumbnailSize = state.preferences.thumbnailSize,
                   modifier = Modifier.weight(1f),
                 )
               }
-              if (rowDocs.size == 1) Spacer(modifier = Modifier.weight(1f))
+              repeat(cols - rowDocs.size) { Spacer(modifier = Modifier.weight(1f)) }
             }
           }
         } else {
@@ -434,11 +456,16 @@ fun HomeScreen(
               document = doc,
               isSelectionMode = false,
               isSelected = false,
-              onClick = { onOpenDocument(doc.id, doc.lastReadPage) },
+              onClick = { openDocumentByPreference(doc) },
               onLongClick = { actionDoc = doc },
               onTogglePin = { viewModel.togglePin(doc) },
               onToggleStar = { viewModel.toggleStar(doc) },
               onMoreClick = { actionDoc = doc },
+              showExtension = state.preferences.showFileExtensions,
+              showFileSize = state.preferences.showFileSizes,
+              showModifiedDate = state.preferences.showModificationDates,
+              hideThumbnail = state.preferences.hideSensitiveThumbnails,
+              thumbnailSize = state.preferences.thumbnailSize,
             )
           }
         }
@@ -584,7 +611,17 @@ fun HomeScreen(
   }
 
   detailsDoc?.let { doc ->
-    FileDetailsDialog(document = doc, onDismiss = { detailsDoc = null })
+    FileDetailsDialog(
+      document = doc,
+      onDismiss = { detailsDoc = null },
+      onOpenDocument = {
+        onOpenDocument(
+          doc.id,
+          if (state.preferences.defaultOpenBehavior == com.example.domain.model.OpenBehavior.ALWAYS_FIRST_PAGE) 0
+          else doc.lastReadPage,
+        )
+      },
+    )
   }
 
   deleteDoc?.let { doc ->

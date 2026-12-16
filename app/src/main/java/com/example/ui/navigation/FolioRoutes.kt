@@ -12,6 +12,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object SettingsRoute
 
+@Serializable data class SettingsCategoryRoute(val category: String)
+
 @Serializable data class ReaderRoute(val documentId: Long, val initialPage: Int = 0)
 
 @Serializable data object ScannerRoute

@@ -13,6 +13,127 @@ enum class PageLayoutMode(val label: String) {
   SINGLE_PAGE("Single page"),
 }
 
+enum class ReaderFitMode(val label: String) {
+  FIT_WIDTH("Fit Width"),
+  FIT_PAGE("Fit Page"),
+  CUSTOM_ZOOM("Custom Zoom"),
+}
+
+enum class PageTransitionStyle(val label: String) {
+  SLIDE("Slide"),
+  FADE("Crossfade"),
+  NONE("Instant"),
+}
+
+enum class LayoutDirectionPref(val label: String) {
+  LTR("Left to Right"),
+  RTL("Right to Left"),
+}
+
+enum class ReaderReadingMode(val label: String, val defaultBgArgb: Long) {
+  STANDARD("Standard Paper", 0xFFFFFFFFL),
+  NIGHT("Night Invert", 0xFF0E1013L),
+  SEPIA("Warm Sepia", 0xFFF5EAD4L),
+  EYE_COMFORT("Eye Comfort", 0xFFFAF3E0L),
+  CUSTOM("Custom Tint", 0xFFFDFCF9L),
+}
+
+enum class ComponentShapeStyle(val label: String) {
+  ROUNDED("Rounded"),
+  PILL("Pill Soft"),
+  SUBTLE("Subtle Cut"),
+  SHARP("Architectural"),
+}
+
+enum class CardAppearanceStyle(val label: String) {
+  FILLED("Soft Tonal"),
+  OUTLINED("Crisp Border"),
+  ELEVATED("Elevated"),
+}
+
+enum class ButtonAppearanceStyle(val label: String) {
+  FILLED("Filled"),
+  TONAL("Tonal"),
+  OUTLINED("Outlined"),
+}
+
+enum class NavBarStyle(val label: String) {
+  LABELED("Icons & Labels"),
+  ICON_ONLY("Icons Only"),
+  FLOATING("Floating Pill"),
+}
+
+enum class ToolbarAppearanceStyle(val label: String) {
+  SURFACE("Clean Surface"),
+  PRIMARY_TINT("Tinted Header"),
+  MINIMAL("Flat Minimal"),
+}
+
+enum class IconPackStyle(val label: String) {
+  ROUNDED("Rounded"),
+  OUTLINED("Outlined"),
+}
+
+enum class UiDensity(val label: String) {
+  COMFORTABLE("Comfortable"),
+  COMPACT("Compact"),
+}
+
+enum class ToolbarLabelMode(val label: String) {
+  ICON_AND_LABEL("Icons + Labels"),
+  ICON_ONLY("Icons Only"),
+}
+
+enum class ReaderToolbarAction(val label: String) {
+  THUMBNAILS("Thumbnails"),
+  DIRECTION("Scroll Dir"),
+  LAYOUT("Page Mode"),
+  ZOOM("Zoom"),
+  BOOKMARK("Bookmark"),
+  SEARCH("Search"),
+  EDIT("Annotate"),
+  ROTATE("Rotate"),
+  FULLSCREEN("Full Screen"),
+  PRINT("Print"),
+  SHARE("Share"),
+  ASK_AI("Ask AI"),
+}
+
+enum class FileViewMode(val label: String) {
+  LIST("List"),
+  GRID("Grid"),
+}
+
+enum class ThumbnailSizePref(val label: String, val listDp: Int, val gridAspect: Float) {
+  SMALL("Compact", 40, 0.95f),
+  MEDIUM("Standard", 48, 0.82f),
+  LARGE("Large", 60, 0.72f),
+}
+
+enum class FolderDisplayStyle(val label: String) {
+  CHIPS("Filter Chips"),
+  COMPACT_CARDS("Folder Cards"),
+}
+
+enum class FileGroupBy(val label: String) {
+  NONE("No Grouping"),
+  DATE("By Date"),
+  TYPE("By Protection"),
+  NAME("Alphabetical"),
+}
+
+enum class OpenBehavior(val label: String) {
+  RESUME_LAST_PAGE("Resume Last Page"),
+  ALWAYS_FIRST_PAGE("Always Page 1"),
+  SHOW_DETAILS_FIRST("Show File Details"),
+}
+
+enum class OutputNamingPattern(val label: String) {
+  PREFIX_NAME("Prefix + Name"),
+  NAME_SUFFIX("Name + _processed"),
+  NAME_TIMESTAMP("Name + Timestamp"),
+}
+
 enum class RenderQuality(val label: String, val scaleFactor: Float) {
   BALANCED("Balanced (Fast)", 1.35f),
   HIGH("High (Sharp)", 1.85f),
@@ -23,6 +144,19 @@ enum class AiResponseLength(val label: String) {
   CONCISE("Concise"),
   BALANCED("Balanced"),
   DETAILED("Detailed"),
+}
+
+enum class AiSummaryDetail(val label: String) {
+  KEY_BULLETS("Key Bullets"),
+  SECTION_OVERVIEW("Section Overview"),
+  COMPREHENSIVE("Comprehensive"),
+}
+
+enum class AiExplanationStyle(val label: String) {
+  PLAIN_LANGUAGE("Plain Language"),
+  EXECUTIVE("Executive Brief"),
+  ACADEMIC("Academic"),
+  STEP_BY_STEP("Step-by-Step"),
 }
 
 enum class SortBy(val label: String) {
@@ -189,28 +323,147 @@ data class StorageUsageInfo(
   val availableDeviceBytes: Long,
   val totalDeviceBytes: Long,
   val documentCount: Int,
+  val thumbnailCacheBytes: Long = 0L,
+  val tempBytes: Long = 0L,
 )
 
 data class AppPreferences(
+  // 1. Appearance & Personalization
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val dynamicColors: Boolean = false,
   val accentPreset: AccentPreset = AccentPreset.SLATE_NAVY,
+  val customPrimaryArgb: Long = 0xFF1B3B5AL,
+  val customBackgroundArgb: Long? = null,
+  val customSurfaceArgb: Long? = null,
+  val cornerRadiusDp: Int = 18,
+  val componentShapeStyle: ComponentShapeStyle = ComponentShapeStyle.ROUNDED,
+  val cardStyle: CardAppearanceStyle = CardAppearanceStyle.FILLED,
+  val buttonStyle: ButtonAppearanceStyle = ButtonAppearanceStyle.FILLED,
+  val navBarStyle: NavBarStyle = NavBarStyle.LABELED,
+  val toolbarStyle: ToolbarAppearanceStyle = ToolbarAppearanceStyle.SURFACE,
+  val iconStyle: IconPackStyle = IconPackStyle.ROUNDED,
+  val uiDensity: UiDensity = UiDensity.COMFORTABLE,
+
+  // 2. PDF Reader & Reading Experience
   val defaultZoom: Float = 1.0f,
+  val readerFitMode: ReaderFitMode = ReaderFitMode.FIT_WIDTH,
   val readingDirection: ReadingDirection = ReadingDirection.VERTICAL,
   val pageLayout: PageLayoutMode = PageLayoutMode.CONTINUOUS,
+  val pageTransition: PageTransitionStyle = PageTransitionStyle.SLIDE,
+  val layoutDirectionPref: LayoutDirectionPref = LayoutDirectionPref.LTR,
+  val pageSpacingDp: Int = 12,
+  val readerReadingMode: ReaderReadingMode = ReaderReadingMode.STANDARD,
+  val customPdfBgArgb: Long = 0xFFFFFFFFL,
+  val customPdfTextTintArgb: Long = 0xFF191C1FL,
+  val applyCustomPdfTextTint: Boolean = false,
   val autoFit: Boolean = true,
   val fullScreenDefault: Boolean = false,
+  val keepScreenAwake: Boolean = false,
+  val rememberLastPosition: Boolean = true,
+  val rememberZoomLevel: Boolean = false,
+  val savedZoomLevel: Float = 1.0f,
+  val showPageNumbers: Boolean = true,
+  val showReadingProgress: Boolean = true,
+  val showPageThumbnails: Boolean = false,
+  val showBookmarksPanel: Boolean = true,
   val readerBrightness: Float = -1f,
   val darkReadingMode: Boolean = false,
+
+  // 3. Toolbar & Controls
+  val toolbarActionOrder: List<ReaderToolbarAction> = ReaderToolbarAction.entries,
+  val hiddenToolbarActions: Set<ReaderToolbarAction> = emptySet(),
+  val quickAccessTools: Set<PdfToolId> =
+    setOf(
+      PdfToolId.MERGE,
+      PdfToolId.COMPRESS,
+      PdfToolId.IMAGES_TO_PDF,
+      PdfToolId.SPLIT,
+      PdfToolId.PROTECT,
+      PdfToolId.OCR_PDF,
+    ),
+  val toolbarLabelMode: ToolbarLabelMode = ToolbarLabelMode.ICON_ONLY,
+  val compactToolbar: Boolean = false,
+  val quickActionMenuItems: Set<ReaderToolbarAction> =
+    setOf(
+      ReaderToolbarAction.ASK_AI,
+      ReaderToolbarAction.ROTATE,
+      ReaderToolbarAction.PRINT,
+      ReaderToolbarAction.SHARE,
+    ),
+
+  // 4. File Management
+  val defaultFileView: FileViewMode = FileViewMode.LIST,
+  val gridColumnCount: Int = 2,
+  val thumbnailSize: ThumbnailSizePref = ThumbnailSizePref.MEDIUM,
+  val folderDisplayStyle: FolderDisplayStyle = FolderDisplayStyle.CHIPS,
+  val defaultSortBy: SortBy = SortBy.DATE,
+  val defaultSortAscending: Boolean = false,
+  val groupFilesBy: FileGroupBy = FileGroupBy.NONE,
+  val showFileExtensions: Boolean = false,
+  val showHiddenFiles: Boolean = false,
+  val showFileSizes: Boolean = true,
+  val showModificationDates: Boolean = true,
   val defaultSaveFolderName: String = "Workspace",
   val fileNamePrefix: String = "Folio_",
   val recentFilesLimit: Int = 20,
+  val defaultOpenBehavior: OpenBehavior = OpenBehavior.RESUME_LAST_PAGE,
   val confirmBeforeDelete: Boolean = true,
-  val renderQuality: RenderQuality = RenderQuality.HIGH,
-  val thumbnailCacheMb: Int = 64,
-  val memoryOptimization: Boolean = true,
+
+  // 5. PDF Processing
+  val defaultCompressionPreset: CompressionPreset = CompressionPreset.RECOMMENDED,
+  val defaultImageExportExt: String = "PNG",
+  val defaultImageQuality: Int = 88,
+  val defaultPageSize: PdfPageSize = PdfPageSize.A4,
+  val defaultOrientation: PageOrientation = PageOrientation.AUTO,
+  val defaultMarginPt: Float = 24f,
+  val defaultImageScaleMode: ImageScaleMode = ImageScaleMode.FIT,
+  val outputNamingPattern: OutputNamingPattern = OutputNamingPattern.NAME_SUFFIX,
+  val preserveOriginals: Boolean = true,
+  val autoOpenProcessedPdf: Boolean = false,
+  val confirmBeforeOverwrite: Boolean = true,
+
+  // 6. AI Assistant
   val aiEnabled: Boolean = true,
   val aiLanguage: String = "English",
   val aiResponseLength: AiResponseLength = AiResponseLength.BALANCED,
+  val aiSummaryDetail: AiSummaryDetail = AiSummaryDetail.SECTION_OVERVIEW,
+  val aiExplanationStyle: AiExplanationStyle = AiExplanationStyle.PLAIN_LANGUAGE,
+  val aiIncludeDocumentContext: Boolean = true,
+  val aiIncludePageReferences: Boolean = true,
+  val aiAutoDetectLanguage: Boolean = false,
   val requireUploadConsent: Boolean = true,
+  val aiHistoryClearedAt: Long = 0L,
+
+  // 7. Privacy & Security
+  val appLockEnabled: Boolean = false,
+  val biometricUnlockEnabled: Boolean = false,
+  val appPinHash: String? = null,
+  val autoLockTimeoutSec: Int = 60,
+  val hideSensitiveThumbnails: Boolean = false,
+  val secureExternalOpenPrompt: Boolean = true,
+
+  // 8. Notifications
+  val notifyProcessingCompleted: Boolean = true,
+  val notifyProcessingFailed: Boolean = true,
+  val notifyOcrCompleted: Boolean = true,
+  val notifyConversionCompleted: Boolean = true,
+  val notifyAiCompleted: Boolean = false,
+  val notifyBackgroundProgress: Boolean = true,
+  val notifyStorageWarnings: Boolean = true,
+
+  // 9. Storage & Performance
+  val autoCacheCleanup: Boolean = false,
+  val renderQuality: RenderQuality = RenderQuality.HIGH,
+  val thumbnailQuality: RenderQuality = RenderQuality.BALANCED,
+  val thumbnailCacheMb: Int = 64,
+  val memoryOptimization: Boolean = true,
+  val batterySafeBackgroundWork: Boolean = true,
+
+  // 10. Accessibility
+  val fontScaleMultiplier: Float = 1.0f,
+  val largerTouchTargets: Boolean = false,
+  val highContrastMode: Boolean = false,
+  val reduceAnimations: Boolean = false,
+  val hapticFeedbackEnabled: Boolean = true,
+  val improvedIconLabels: Boolean = false,
 )

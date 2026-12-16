@@ -14,7 +14,7 @@ interface PdfDocumentDao {
   @Query("SELECT * FROM pdf_documents ORDER BY lastOpenedAt DESC")
   fun observeAllDocuments(): Flow<List<PdfDocumentEntity>>
 
-  @Query("SELECT * FROM pdf_documents ORDER BY lastOpenedAt DESC LIMIT :limit")
+  @Query("SELECT * FROM pdf_documents WHERE lastOpenedAt > 0 ORDER BY lastOpenedAt DESC LIMIT :limit")
   fun observeRecentDocuments(limit: Int): Flow<List<PdfDocumentEntity>>
 
   @Query("SELECT * FROM pdf_documents WHERE isPinned = 1 ORDER BY lastOpenedAt DESC")
@@ -52,6 +52,9 @@ interface PdfDocumentDao {
 
   @Query("UPDATE pdf_documents SET lastOpenedAt = :timestamp, lastReadPage = :page WHERE id = :id")
   suspend fun updateReadProgress(id: Long, timestamp: Long, page: Int)
+
+  @Query("UPDATE pdf_documents SET lastOpenedAt = 0")
+  suspend fun clearRecentHistory()
 }
 
 @Dao

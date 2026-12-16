@@ -75,6 +75,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.model.FileGroupBy
+import com.example.domain.model.FolderDisplayStyle
+import com.example.domain.model.OpenBehavior
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.SortBy
 import com.example.ui.components.DeleteConfirmDialog
@@ -110,6 +113,13 @@ fun FilesScreen(
   val isSelectionMode = state.selectedIds.isNotEmpty()
   if (isSelectionMode) {
     BackHandler { viewModel.clearSelection() }
+  }
+  val openDocumentByPreference: (PdfDocumentItem) -> Unit = { doc ->
+    when (state.preferences.defaultOpenBehavior) {
+      OpenBehavior.RESUME_LAST_PAGE -> onOpenDocument(doc.id, doc.lastReadPage)
+      OpenBehavior.ALWAYS_FIRST_PAGE -> onOpenDocument(doc.id, 0)
+      OpenBehavior.SHOW_DETAILS_FIRST -> detailsDoc = doc
+    }
   }
 
   val importFileLauncher =
@@ -297,15 +307,41 @@ fun FilesScreen(
           )
         }
 
-        // Workspace folder chips + SAF folder chips
+        // Workspace folder chips / cards + SAF folders
         item {
           LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.folders) { folder ->
-              FilterChip(
-                selected = state.activeSafFolder == null && state.selectedFolder == folder,
-                onClick = { viewModel.selectFolder(folder) },
-                label = { Text(folder) },
-              )
+              val selected = state.activeSafFolder == null && state.selectedFolder == folder
+              if (state.preferences.folderDisplayStyle == FolderDisplayStyle.COMPACT_CARDS) {
+                Surface(
+                  onClick = { viewModel.selectFolder(folder) },
+                  shape = MaterialTheme.shapes.medium,
+                  color =
+                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                  border =
+                    BorderStroke(
+                      1.dp,
+                      if (selected) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                    ),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(folder, style = MaterialTheme.typography.labelLarge)
+                  }
+                }
+              } else {
+                FilterChip(
+                  selected = selected,
+                  onClick = { viewModel.selectFolder(folder) },
+                  label = { Text(folder) },
+                )
+              }
             }
             items(state.savedSafFolders) { saf ->
               FilterChip(
@@ -402,47 +438,102 @@ fun FilesScreen(
                 isSearch = state.searchQuery.isNotBlank(),
               )
             }
-          } else if (state.isGridView) {
-            val rows = state.documents.chunked(2)
-            items(rows, key = { "fg_${it.first().id}" }) { rowDocs ->
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-              ) {
-                rowDocs.forEach { doc ->
-                  DocumentGridCard(
+          } else {
+            val groupedDocs =
+              when (state.preferences.groupFilesBy) {
+                FileGroupBy.NONE -> listOf("" to state.documents)
+                FileGroupBy.DATE -> {
+                  val now = System.currentTimeMillis()
+                  state.documents
+                    .groupBy { doc ->
+                      val ageDays = (now - doc.modifiedAt) / 86_400_000L
+                      when {
+                        ageDays < 1L -> "Today"
+                        ageDays < 7L -> "This Week"
+                        else -> "Earlier"
+                      }
+                    }
+                    .toList()
+                }
+                FileGroupBy.TYPE ->
+                  state.documents
+                    .groupBy { doc ->
+                      if (doc.isEncrypted) "Protected PDFs" else "Standard PDFs"
+                    }
+                    .toList()
+                FileGroupBy.NAME ->
+                  state.documents
+                    .groupBy { doc ->
+                      doc.title.firstOrNull()?.uppercaseChar()?.toString() ?: "#"
+                    }
+                    .toList()
+              }
+
+            groupedDocs.forEach { (header, groupList) ->
+              if (header.isNotEmpty()) {
+                item(key = "grp_$header") {
+                  Text(
+                    text = header,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp),
+                  )
+                }
+              }
+              if (state.isGridView) {
+                val cols = state.preferences.gridColumnCount.coerceIn(2, 4)
+                val rows = groupList.chunked(cols)
+                items(rows, key = { "fg_${header}_${it.first().id}" }) { rowDocs ->
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                  ) {
+                    rowDocs.forEach { doc ->
+                      DocumentGridCard(
+                        document = doc,
+                        isSelectionMode = isSelectionMode,
+                        isSelected = doc.id in state.selectedIds,
+                        onClick = {
+                          if (isSelectionMode) viewModel.toggleSelection(doc.id)
+                          else openDocumentByPreference(doc)
+                        },
+                        onLongClick = { viewModel.toggleSelection(doc.id) },
+                        onTogglePin = { viewModel.togglePin(doc) },
+                        onToggleStar = { viewModel.toggleStar(doc) },
+                        onMoreClick = { actionDoc = doc },
+                        showExtension = state.preferences.showFileExtensions,
+                        showFileSize = state.preferences.showFileSizes,
+                        showModifiedDate = state.preferences.showModificationDates,
+                        hideThumbnail = state.preferences.hideSensitiveThumbnails,
+                        thumbnailSize = state.preferences.thumbnailSize,
+                        modifier = Modifier.weight(1f),
+                      )
+                    }
+                    repeat(cols - rowDocs.size) { Spacer(modifier = Modifier.weight(1f)) }
+                  }
+                }
+              } else {
+                items(groupList, key = { "fl_${header}_${it.id}" }) { doc ->
+                  DocumentListRow(
                     document = doc,
                     isSelectionMode = isSelectionMode,
                     isSelected = doc.id in state.selectedIds,
                     onClick = {
                       if (isSelectionMode) viewModel.toggleSelection(doc.id)
-                      else onOpenDocument(doc.id, doc.lastReadPage)
+                      else openDocumentByPreference(doc)
                     },
                     onLongClick = { viewModel.toggleSelection(doc.id) },
                     onTogglePin = { viewModel.togglePin(doc) },
                     onToggleStar = { viewModel.toggleStar(doc) },
                     onMoreClick = { actionDoc = doc },
-                    modifier = Modifier.weight(1f),
+                    showExtension = state.preferences.showFileExtensions,
+                    showFileSize = state.preferences.showFileSizes,
+                    showModifiedDate = state.preferences.showModificationDates,
+                    hideThumbnail = state.preferences.hideSensitiveThumbnails,
+                    thumbnailSize = state.preferences.thumbnailSize,
                   )
                 }
-                if (rowDocs.size == 1) Spacer(modifier = Modifier.weight(1f))
               }
-            }
-          } else {
-            items(state.documents, key = { "fl_${it.id}" }) { doc ->
-              DocumentListRow(
-                document = doc,
-                isSelectionMode = isSelectionMode,
-                isSelected = doc.id in state.selectedIds,
-                onClick = {
-                  if (isSelectionMode) viewModel.toggleSelection(doc.id)
-                  else onOpenDocument(doc.id, doc.lastReadPage)
-                },
-                onLongClick = { viewModel.toggleSelection(doc.id) },
-                onTogglePin = { viewModel.togglePin(doc) },
-                onToggleStar = { viewModel.toggleStar(doc) },
-                onMoreClick = { actionDoc = doc },
-              )
             }
           }
         }
@@ -560,7 +651,19 @@ fun FilesScreen(
     )
   }
 
-  detailsDoc?.let { doc -> FileDetailsDialog(document = doc, onDismiss = { detailsDoc = null }) }
+  detailsDoc?.let { doc ->
+    FileDetailsDialog(
+      document = doc,
+      onDismiss = { detailsDoc = null },
+      onOpenDocument = {
+        onOpenDocument(
+          doc.id,
+          if (state.preferences.defaultOpenBehavior == com.example.domain.model.OpenBehavior.ALWAYS_FIRST_PAGE) 0
+          else doc.lastReadPage,
+        )
+      },
+    )
+  }
 
   deleteDoc?.let { doc ->
     DeleteConfirmDialog(

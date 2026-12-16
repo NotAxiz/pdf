@@ -25,6 +25,8 @@ import com.example.domain.model.OutlineNode
 import com.example.domain.model.PageLayoutMode
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfLinkItem
+import com.example.domain.model.ReaderFitMode
+import com.example.domain.model.ReaderReadingMode
 import com.example.domain.model.ReadingDirection
 import com.example.domain.model.SignatureAsset
 import com.example.domain.model.SignatureType
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -212,32 +215,35 @@ class PdfReaderViewModel @Inject constructor(
     loadedDocId = documentId
 
     viewModelScope.launch {
-      // Apply user reader defaults once
-      preferencesRepository.preferences.collect { prefs ->
-        if (loadStateFlow.value is ReaderLoadState.Loading) {
-          readingDirectionFlow.value = prefs.readingDirection
-          pageLayoutFlow.value = prefs.pageLayout
-          darkReadingFlow.value = prefs.darkReadingMode
-          fullScreenFlow.value = prefs.fullScreenDefault
-          zoomFlow.value = prefs.defaultZoom
-          brightnessFlow.value = prefs.readerBrightness
-        }
-        return@collect
-      }
-    }
-
-    viewModelScope.launch {
       repository.observeBookmarks(documentId).collect { list -> bookmarksFlow.value = list }
     }
 
     viewModelScope.launch {
+      val prefs = preferencesRepository.preferences.first()
+      readingDirectionFlow.value = prefs.readingDirection
+      pageLayoutFlow.value = prefs.pageLayout
+      darkReadingFlow.value =
+        prefs.darkReadingMode || prefs.readerReadingMode == ReaderReadingMode.NIGHT
+      fullScreenFlow.value = prefs.fullScreenDefault
+      val initialZoom =
+        when {
+          prefs.rememberZoomLevel -> prefs.savedZoomLevel.coerceIn(0.75f, 3.5f)
+          prefs.readerFitMode == ReaderFitMode.FIT_PAGE -> 0.88f
+          prefs.readerFitMode == ReaderFitMode.FIT_WIDTH -> 1.0f
+          else -> prefs.defaultZoom.coerceIn(0.75f, 3.5f)
+        }
+      zoomFlow.value = initialZoom
+      fitLabelFlow.value = prefs.readerFitMode.label
+      brightnessFlow.value = prefs.readerBrightness
+
       val doc = repository.getDocument(documentId)
       if (doc == null) {
         loadStateFlow.value = ReaderLoadState.Error("Document not found in workspace.")
         return@launch
       }
       documentFlow.value = doc
-      openWithPassword(doc, null, initialPage)
+      val startPage = if (prefs.rememberLastPosition) initialPage else 0
+      openWithPassword(doc, null, startPage)
     }
   }
 
@@ -282,11 +288,13 @@ class PdfReaderViewModel @Inject constructor(
   suspend fun renderPageBitmap(pageIndex: Int, widthPx: Int, isThumbnail: Boolean = false): Bitmap? {
     val path = activeRenderPath.ifBlank { documentFlow.value?.filePath.orEmpty() }
     if (path.isBlank()) return null
+    val prefs = uiState.value.preferences
+    val targetQuality = if (isThumbnail) prefs.thumbnailQuality else prefs.renderQuality
     return readerEngine.renderPage(
       filePath = path,
       pageIndex = pageIndex,
       widthPx = widthPx,
-      quality = uiState.value.preferences.renderQuality,
+      quality = targetQuality,
       isThumbnail = isThumbnail,
     )
   }
@@ -322,8 +330,12 @@ class PdfReaderViewModel @Inject constructor(
   }
 
   fun setZoom(newZoom: Float, label: String = "Custom") {
-    zoomFlow.value = newZoom.coerceIn(0.75f, 3.5f)
+    val clamped = newZoom.coerceIn(0.75f, 3.5f)
+    zoomFlow.value = clamped
     fitLabelFlow.value = label
+    if (uiState.value.preferences.rememberZoomLevel) {
+      viewModelScope.launch { preferencesRepository.saveSavedZoom(clamped) }
+    }
   }
 
   fun fitWidth() = setZoom(1.0f, "Fit Width")

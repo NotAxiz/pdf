@@ -89,6 +89,8 @@ fun ToolWorkspaceScreen(
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
+  val prefs = state.preferences
+  var autoOpenedResultId by remember(toolId) { mutableStateOf<Long?>(null) }
 
   DisposableEffect(toolId) {
     viewModel.resetTransientResults()
@@ -99,6 +101,14 @@ fun ToolWorkspaceScreen(
     state.statusMessage?.let {
       snackbarHostState.showSnackbar(it)
       viewModel.clearMessage()
+    }
+  }
+
+  LaunchedEffect(state.resultDocument, prefs.autoOpenProcessedPdf) {
+    val resultDoc = state.resultDocument
+    if (resultDoc != null && prefs.autoOpenProcessedPdf && resultDoc.id != autoOpenedResultId) {
+      autoOpenedResultId = resultDoc.id
+      onOpenDocument(resultDoc.id)
     }
   }
 
@@ -196,7 +206,9 @@ fun ToolWorkspaceScreen(
       when (toolId) {
         PdfToolId.MERGE -> {
           item {
-            var outName by remember { mutableStateOf("Merged_${System.currentTimeMillis() % 10000}") }
+            var outName by remember(prefs.outputNamingPattern, prefs.fileNamePrefix) {
+              mutableStateOf(viewModel.formatOutputName("Merged_${System.currentTimeMillis() % 10000}", "pdf", prefs))
+            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
               Text("Select 2 or more PDFs in order (${multiSelectedDocs.size} selected):", style = MaterialTheme.typography.titleSmall)
               state.documents.forEach { doc ->
@@ -341,10 +353,16 @@ fun ToolWorkspaceScreen(
 
         PdfToolId.CREATE_BLANK -> {
           item {
-            var title by remember { mutableStateOf("Blank_Document") }
+            var title by remember(prefs.fileNamePrefix) { mutableStateOf("${prefs.fileNamePrefix}Blank_Document") }
             var count by remember { mutableStateOf("4") }
-            var size by remember { mutableStateOf(PdfPageSize.A4) }
-            var landscape by remember { mutableStateOf(false) }
+            var size by remember(prefs.defaultPageSize) {
+              mutableStateOf(
+                prefs.defaultPageSize.takeIf { it != PdfPageSize.FIT_IMAGE } ?: PdfPageSize.A4
+              )
+            }
+            var landscape by remember(prefs.defaultOrientation) {
+              mutableStateOf(prefs.defaultOrientation == PageOrientation.LANDSCAPE)
+            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
               OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
               OutlinedTextField(value = count, onValueChange = { count = it }, label = { Text("Page count") }, modifier = Modifier.fillMaxWidth())
@@ -369,17 +387,48 @@ fun ToolWorkspaceScreen(
           item { SingleDocPicker(state.documents, selectedDoc) { selectedDoc = it } }
           selectedDoc?.let { doc ->
             item {
-              var preset by remember { mutableStateOf(CompressionPreset.RECOMMENDED) }
+              var preset by remember(doc.id, prefs.defaultCompressionPreset) {
+                mutableStateOf(prefs.defaultCompressionPreset)
+              }
               var grayscale by remember { mutableStateOf(false) }
-              var stripMeta by remember { mutableStateOf(true) }
-              var outName by remember { mutableStateOf("${doc.title}_compressed") }
-              var overwrite by remember { mutableStateOf(false) }
+              var stripMeta by remember(doc.id, prefs.defaultCompressionPreset) {
+                mutableStateOf(prefs.defaultCompressionPreset.stripMetadata)
+              }
+              var outName by remember(doc.id, prefs.outputNamingPattern, prefs.fileNamePrefix) {
+                mutableStateOf(viewModel.formatOutputName(doc.title, "compressed", prefs))
+              }
+              var overwrite by remember(doc.id, prefs.preserveOriginals) {
+                mutableStateOf(false)
+              }
+              var showOverwriteConfirm by remember { mutableStateOf(false) }
+
+              if (showOverwriteConfirm) {
+                androidx.compose.material3.AlertDialog(
+                  onDismissRequest = { showOverwriteConfirm = false },
+                  title = { Text("Replace original PDF?") },
+                  text = { Text("\"${doc.title}\" will be permanently overwritten with the compressed file.") },
+                  confirmButton = {
+                    Button(
+                      onClick = {
+                        showOverwriteConfirm = false
+                        viewModel.commitCompression(doc, outName, true)
+                      }
+                    ) { Text("Replace") }
+                  },
+                  dismissButton = {
+                    TextButton(onClick = { showOverwriteConfirm = false }) { Text("Cancel") }
+                  },
+                )
+              }
 
               Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Compression Preset:", style = MaterialTheme.typography.titleSmall)
                 CompressionPreset.entries.forEach { p ->
                   Surface(
-                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { preset = p },
+                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable {
+                      preset = p
+                      stripMeta = p.stripMetadata
+                    },
                     shape = MaterialTheme.shapes.small,
                     color = if (preset == p) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, if (preset == p) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
@@ -417,15 +466,34 @@ fun ToolWorkspaceScreen(
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                       Text("Size Comparison", style = MaterialTheme.typography.titleSmall)
                       Text("Original: ${formatFileSize(preview.originalBytes)} -> Resulting: ${formatFileSize(preview.resultingBytes)} (${savedPct}% change)")
-                      if (!overwrite) {
+                      if (!overwrite || prefs.preserveOriginals) {
                         OutlinedTextField(value = outName, onValueChange = { outName = it }, label = { Text("Output name") }, modifier = Modifier.fillMaxWidth())
                       }
                       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = !overwrite, onClick = { overwrite = false }, label = { Text("Save as copy") })
-                        FilterChip(selected = overwrite, onClick = { overwrite = true }, label = { Text("Replace original") })
+                        FilterChip(selected = !overwrite || prefs.preserveOriginals, onClick = { overwrite = false }, label = { Text("Save as copy") })
+                        FilterChip(
+                          selected = overwrite && !prefs.preserveOriginals,
+                          enabled = !prefs.preserveOriginals,
+                          onClick = { overwrite = true },
+                          label = { Text("Replace original") },
+                        )
+                      }
+                      if (prefs.preserveOriginals) {
+                        Text(
+                          "Originals protected by Settings -> PDF Processing.",
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                       }
                       Button(
-                        onClick = { viewModel.commitCompression(doc, outName, overwrite) },
+                        onClick = {
+                          val willOverwrite = overwrite && !prefs.preserveOriginals
+                          if (willOverwrite && prefs.confirmBeforeOverwrite) {
+                            showOverwriteConfirm = true
+                          } else {
+                            viewModel.commitCompression(doc, outName, willOverwrite)
+                          }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                       ) { Text("Save Compressed PDF") }
                     }
@@ -514,13 +582,15 @@ fun ToolWorkspaceScreen(
         PdfToolId.IMAGES_TO_PDF -> {
           item {
             val imageUris = remember { mutableStateListOf<Uri>() }
-            var pageSize by remember { mutableStateOf(PdfPageSize.A4) }
-            var orientation by remember { mutableStateOf(PageOrientation.AUTO) }
-            var marginPt by remember { mutableFloatStateOf(24f) }
-            var quality by remember { mutableFloatStateOf(85f) }
+            var pageSize by remember(prefs.defaultPageSize) { mutableStateOf(prefs.defaultPageSize) }
+            var orientation by remember(prefs.defaultOrientation) { mutableStateOf(prefs.defaultOrientation) }
+            var marginPt by remember(prefs.defaultMarginPt) { mutableFloatStateOf(prefs.defaultMarginPt) }
+            var quality by remember(prefs.defaultImageQuality) { mutableFloatStateOf(prefs.defaultImageQuality.toFloat()) }
             var perPage by remember { mutableIntStateOf(1) }
-            var scaleMode by remember { mutableStateOf(ImageScaleMode.FIT) }
-            var outName by remember { mutableStateOf("Images_${System.currentTimeMillis() % 10000}") }
+            var scaleMode by remember(prefs.defaultImageScaleMode) { mutableStateOf(prefs.defaultImageScaleMode) }
+            var outName by remember(prefs.outputNamingPattern, prefs.fileNamePrefix) {
+              mutableStateOf(viewModel.formatOutputName("Images_${System.currentTimeMillis() % 10000}", "pdf", prefs))
+            }
 
             val picker =
               rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
@@ -594,7 +664,13 @@ fun ToolWorkspaceScreen(
           item { SingleDocPicker(state.documents, selectedDoc) { selectedDoc = it } }
           selectedDoc?.let { doc ->
             item {
-              var format by remember { mutableStateOf(ImageExportFormat.PNG) }
+              var format by remember(prefs.defaultImageExportExt) {
+                mutableStateOf(
+                  ImageExportFormat.entries.firstOrNull {
+                    it.name.equals(prefs.defaultImageExportExt, ignoreCase = true)
+                  } ?: ImageExportFormat.PNG
+                )
+              }
               Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   ImageExportFormat.entries.forEach { f ->
@@ -880,10 +956,24 @@ fun ToolWorkspaceScreen(
         PdfToolId.BATCH_PROCESS -> {
           item {
             var mode by remember { mutableStateOf("COMPRESS") }
+            var batchPreset by remember(prefs.defaultCompressionPreset) {
+              mutableStateOf(prefs.defaultCompressionPreset)
+            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = mode == "COMPRESS", onClick = { mode = "COMPRESS" }, label = { Text("Batch Compress") })
                 FilterChip(selected = mode == "OCR", onClick = { mode = "OCR" }, label = { Text("Batch OCR") })
+              }
+              if (mode == "COMPRESS") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  CompressionPreset.entries.forEach { presetOption ->
+                    FilterChip(
+                      selected = batchPreset == presetOption,
+                      onClick = { batchPreset = presetOption },
+                      label = { Text(presetOption.label.substringBefore(" ")) },
+                    )
+                  }
+                }
               }
               state.documents.forEach { doc ->
                 val checked = multiSelectedDocs.any { it.id == doc.id }
@@ -893,7 +983,7 @@ fun ToolWorkspaceScreen(
                 }
               }
               Button(
-                onClick = { viewModel.enqueueBatch(mode, multiSelectedDocs.toList(), CompressionPreset.RECOMMENDED) },
+                onClick = { viewModel.enqueueBatch(mode, multiSelectedDocs.toList(), batchPreset) },
                 enabled = multiSelectedDocs.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
               ) { Text("Start Background Job (${multiSelectedDocs.size} PDFs)") }

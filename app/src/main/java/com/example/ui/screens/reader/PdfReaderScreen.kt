@@ -121,11 +121,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
 import com.example.data.pdf.AnnotationToolMode
 import com.example.data.pdf.PdfEditorElement
 import com.example.data.pdf.TextAlignOption
+import com.example.domain.model.IconPackStyle
+import com.example.domain.model.LayoutDirectionPref
 import com.example.domain.model.PageLayoutMode
+import com.example.domain.model.ReaderReadingMode
+import com.example.domain.model.ReaderToolbarAction
 import com.example.domain.model.ReadingDirection
+import com.example.domain.model.ToolbarAppearanceStyle
+import com.example.domain.model.ToolbarLabelMode
+import com.example.ui.screens.settings.iconForToolbarAction
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -168,6 +182,14 @@ fun PdfReaderScreen(
     }
   }
 
+  // Apply keep-screen-awake preference while reader is open
+  val hostView = LocalView.current
+  DisposableEffect(state.preferences.keepScreenAwake, hostView) {
+    val prevKeep = hostView.keepScreenOn
+    hostView.keepScreenOn = state.preferences.keepScreenAwake
+    onDispose { hostView.keepScreenOn = prevKeep }
+  }
+
   LaunchedEffect(state.statusMessage) {
     state.statusMessage?.let {
       snackbarHostState.showSnackbar(it)
@@ -178,7 +200,9 @@ fun PdfReaderScreen(
   var showOverflow by remember { mutableStateOf(false) }
   var showSearchSheet by remember { mutableStateOf(false) }
   var showNavDrawerSheet by remember { mutableStateOf(false) }
-  var showThumbnailsStrip by remember { mutableStateOf(false) }
+  var showThumbnailsStrip by remember(state.preferences.showPageThumbnails) {
+    mutableStateOf(state.preferences.showPageThumbnails)
+  }
   var showBrightnessDialog by remember { mutableStateOf(false) }
   var showTextSelectionSheet by remember { mutableStateOf(false) }
   var showSaveDialog by remember { mutableStateOf(false) }
@@ -299,8 +323,10 @@ fun PdfReaderScreen(
                     else MaterialTheme.colorScheme.onSurface,
                 )
               }
-              IconButton(onClick = { showNavDrawerSheet = true }) {
-                Icon(Icons.AutoMirrored.Rounded.ListAlt, contentDescription = "Outline & bookmarks")
+              if (state.preferences.showBookmarksPanel) {
+                IconButton(onClick = { showNavDrawerSheet = true }) {
+                  Icon(Icons.AutoMirrored.Rounded.ListAlt, contentDescription = "Outline & bookmarks")
+                }
               }
             }
             IconButton(
@@ -529,12 +555,14 @@ fun PdfReaderScreen(
               }
 
               // Reading progress bar + page scrubber
-              val progress =
-                if (state.pageCount > 1) state.currentPage.toFloat() / (state.pageCount - 1) else 1f
-              LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(3.dp),
-              )
+              if (state.preferences.showReadingProgress) {
+                val progress =
+                  if (state.pageCount > 1) state.currentPage.toFloat() / (state.pageCount - 1) else 1f
+                LinearProgressIndicator(
+                  progress = { progress },
+                  modifier = Modifier.fillMaxWidth().height(3.dp),
+                )
+              }
               if (state.pageCount > 1) {
                 Slider(
                   value = state.currentPage.toFloat(),
@@ -544,35 +572,71 @@ fun PdfReaderScreen(
                 )
               }
 
+              val visibleActions =
+                state.preferences.toolbarActionOrder.filterNot {
+                  it in state.preferences.hiddenToolbarActions
+                }
+              val showBarLabels =
+                state.preferences.toolbarLabelMode == ToolbarLabelMode.ICON_AND_LABEL ||
+                  state.preferences.improvedIconLabels
+              val useCompactBar = state.preferences.compactToolbar
+              val useRounded = state.preferences.iconStyle == IconPackStyle.ROUNDED
+
               Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = if (useCompactBar) 0.dp else 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (useCompactBar) 2.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                IconButton(onClick = { showThumbnailsStrip = !showThumbnailsStrip }) {
-                  Icon(Icons.Rounded.ViewCarousel, contentDescription = "Toggle thumbnails")
-                }
-                IconButton(onClick = viewModel::toggleReadingDirection) {
-                  Icon(Icons.Rounded.SwapHoriz, contentDescription = "Toggle horizontal/vertical")
-                }
-                IconButton(onClick = viewModel::togglePageLayout) {
-                  Icon(Icons.Rounded.ViewAgenda, contentDescription = "Toggle single/continuous")
-                }
-                IconButton(onClick = { viewModel.setZoom(state.zoom - 0.25f, "Zoom") }) {
-                  Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out")
-                }
-                TextButton(
-                  onClick = {
-                    if (state.fitModeLabel == "Fit Width") viewModel.fitPage() else viewModel.fitWidth()
+                visibleActions.forEach { action ->
+                  val onActionClick: () -> Unit = {
+                    when (action) {
+                      ReaderToolbarAction.THUMBNAILS ->
+                        showThumbnailsStrip = !showThumbnailsStrip
+                      ReaderToolbarAction.DIRECTION -> viewModel.toggleReadingDirection()
+                      ReaderToolbarAction.LAYOUT -> viewModel.togglePageLayout()
+                      ReaderToolbarAction.ZOOM ->
+                        if (state.fitModeLabel == "Fit Width") viewModel.fitPage()
+                        else viewModel.fitWidth()
+                      ReaderToolbarAction.BOOKMARK -> viewModel.toggleBookmarkCurrentPage()
+                      ReaderToolbarAction.SEARCH -> showSearchSheet = true
+                      ReaderToolbarAction.EDIT -> viewModel.setEditMode(!state.isEditMode)
+                      ReaderToolbarAction.ROTATE -> viewModel.rotateCurrentOrAllPages(allPages = false)
+                      ReaderToolbarAction.FULLSCREEN -> viewModel.toggleFullScreen()
+                      ReaderToolbarAction.PRINT -> viewModel.printDocument(context)
+                      ReaderToolbarAction.SHARE ->
+                        viewModel.shareIntent()?.let { intent ->
+                          context.startActivity(Intent.createChooser(intent, "Share PDF"))
+                        }
+                      ReaderToolbarAction.ASK_AI -> onAskAiWithText(documentId, "")
+                    }
                   }
-                ) {
-                  Text("${(state.zoom * 100).toInt()}%")
-                }
-                IconButton(onClick = { viewModel.setZoom(state.zoom + 0.25f, "Zoom") }) {
-                  Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in")
-                }
-                IconButton(onClick = viewModel::toggleFullScreen) {
-                  Icon(Icons.Rounded.Fullscreen, contentDescription = "Full screen")
+                  Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                  ) {
+                    IconButton(onClick = onActionClick) {
+                      Icon(
+                        imageVector = iconForToolbarAction(action, useRounded),
+                        contentDescription = action.label,
+                        tint =
+                          if (action == ReaderToolbarAction.BOOKMARK && isBookmarked)
+                            MaterialTheme.colorScheme.secondary
+                          else MaterialTheme.colorScheme.onSurface,
+                      )
+                    }
+                    if (showBarLabels) {
+                      Text(
+                        text =
+                          if (action == ReaderToolbarAction.ZOOM) "${(state.zoom * 100).toInt()}%"
+                          else action.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                      )
+                    }
+                  }
                 }
               }
             }
@@ -581,14 +645,23 @@ fun PdfReaderScreen(
       }
     },
   ) { innerPadding ->
+    val effectiveReadingMode =
+      if (state.darkReadingMode) ReaderReadingMode.NIGHT
+      else state.preferences.readerReadingMode
+    val canvasBackground =
+      when (effectiveReadingMode) {
+        ReaderReadingMode.NIGHT -> Color(0xFF0E1013)
+        ReaderReadingMode.SEPIA -> Color(0xFFE7D9BE)
+        ReaderReadingMode.EYE_COMFORT -> Color(0xFFEDE4CE)
+        ReaderReadingMode.CUSTOM -> Color(state.preferences.customPdfBgArgb).copy(alpha = 0.85f)
+        ReaderReadingMode.STANDARD -> MaterialTheme.colorScheme.surfaceContainerHighest
+      }
+
     Box(
       modifier =
         Modifier.fillMaxSize()
           .padding(innerPadding)
-          .background(
-            if (state.darkReadingMode) Color(0xFF0E1013)
-            else MaterialTheme.colorScheme.surfaceContainerHighest
-          )
+          .background(canvasBackground)
     ) {
       when (val load = state.loadState) {
         is ReaderLoadState.Loading -> {
@@ -669,55 +742,76 @@ fun PdfReaderScreen(
                 translationY = panY
               }
 
-            if (state.readingDirection == ReadingDirection.VERTICAL &&
-                state.pageLayout == PageLayoutMode.CONTINUOUS) {
-              LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().then(pageRenderModifier),
-                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-              ) {
-                items(state.pageCount, key = { it }) { pageIdx ->
-                  val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
-                  PdfPageWithEditorCard(
-                    pageIndex = pageIdx,
-                    aspectRatio = ratio,
-                    renderWidthPx = (containerWidthPx * state.zoom.coerceAtMost(2f)).toInt(),
-                    darkReadingMode = state.darkReadingMode,
-                    state = state,
-                    viewModel = viewModel,
-                    onRequestAddTextAt = { x, y -> pendingTextPos = x to y },
-                    onRequestAddNoteAt = { x, y -> pendingNotePos = x to y },
-                    onRequestAddStampAt = { x, y -> pendingStampPos = x to y },
-                    onStickyNoteClick = { viewingNote = it },
-                  )
-                }
-              }
-            } else {
-              HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize().then(pageRenderModifier),
-              ) { pageIdx ->
-                val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
-                Box(
-                  modifier = Modifier.fillMaxSize().padding(12.dp),
-                  contentAlignment = Alignment.Center,
+            val layoutDir =
+              if (state.preferences.layoutDirectionPref == LayoutDirectionPref.RTL) LayoutDirection.Rtl
+              else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
+              if (state.readingDirection == ReadingDirection.VERTICAL &&
+                  state.pageLayout == PageLayoutMode.CONTINUOUS) {
+                LazyColumn(
+                  state = listState,
+                  modifier = Modifier.fillMaxSize().then(pageRenderModifier),
+                  contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp),
+                  verticalArrangement = Arrangement.spacedBy(state.preferences.pageSpacingDp.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                  PdfPageWithEditorCard(
-                    pageIndex = pageIdx,
-                    aspectRatio = ratio,
-                    renderWidthPx = (containerWidthPx * state.zoom.coerceAtMost(2f)).toInt(),
-                    darkReadingMode = state.darkReadingMode,
-                    state = state,
-                    viewModel = viewModel,
-                    onRequestAddTextAt = { x, y -> pendingTextPos = x to y },
-                    onRequestAddNoteAt = { x, y -> pendingNotePos = x to y },
-                    onRequestAddStampAt = { x, y -> pendingStampPos = x to y },
-                    onStickyNoteClick = { viewingNote = it },
-                  )
+                  items(state.pageCount, key = { it }) { pageIdx ->
+                    val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
+                    PdfPageWithEditorCard(
+                      pageIndex = pageIdx,
+                      aspectRatio = ratio,
+                      renderWidthPx = (containerWidthPx * state.zoom.coerceAtMost(2f)).toInt(),
+                      darkReadingMode = state.darkReadingMode,
+                      state = state,
+                      viewModel = viewModel,
+                      onRequestAddTextAt = { x, y -> pendingTextPos = x to y },
+                      onRequestAddNoteAt = { x, y -> pendingNotePos = x to y },
+                      onRequestAddStampAt = { x, y -> pendingStampPos = x to y },
+                      onStickyNoteClick = { viewingNote = it },
+                    )
+                  }
+                }
+              } else {
+                HorizontalPager(
+                  state = pagerState,
+                  pageSpacing = state.preferences.pageSpacingDp.dp,
+                  modifier = Modifier.fillMaxSize().then(pageRenderModifier),
+                ) { pageIdx ->
+                  val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
+                  Box(
+                    modifier = Modifier.fillMaxSize().padding(12.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    PdfPageWithEditorCard(
+                      pageIndex = pageIdx,
+                      aspectRatio = ratio,
+                      renderWidthPx = (containerWidthPx * state.zoom.coerceAtMost(2f)).toInt(),
+                      darkReadingMode = state.darkReadingMode,
+                      state = state,
+                      viewModel = viewModel,
+                      onRequestAddTextAt = { x, y -> pendingTextPos = x to y },
+                      onRequestAddNoteAt = { x, y -> pendingNotePos = x to y },
+                      onRequestAddStampAt = { x, y -> pendingStampPos = x to y },
+                      onStickyNoteClick = { viewingNote = it },
+                    )
+                  }
                 }
               }
+            }
+          }
+
+          if (state.preferences.showPageNumbers && state.pageCount > 0) {
+            Surface(
+              modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+              shape = MaterialTheme.shapes.small,
+              color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.82f),
+            ) {
+              Text(
+                text = "${state.currentPage + 1} / ${state.pageCount}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
             }
           }
 
@@ -1200,6 +1294,8 @@ private fun PdfPageWithEditorCard(
         widthPx = renderWidthPx.coerceIn(400, 1800),
         isThumbnail = false,
         darkReadingMode = darkReadingMode,
+        readingMode = state.preferences.readerReadingMode,
+        customBgArgb = state.preferences.customPdfBgArgb,
         renderProvider = { p, w, t -> viewModel.renderPageBitmap(p, w, t) },
       )
       PageEditorOverlayLayer(
@@ -1228,6 +1324,8 @@ private fun PdfPageBitmapView(
   widthPx: Int,
   isThumbnail: Boolean,
   darkReadingMode: Boolean,
+  readingMode: ReaderReadingMode = ReaderReadingMode.STANDARD,
+  customBgArgb: Long = 0xFFFFFFFFL,
   renderProvider: suspend (Int, Int, Boolean) -> Bitmap?,
 ) {
   var bitmap by remember(pageIndex, widthPx, isThumbnail) { mutableStateOf<Bitmap?>(null) }
@@ -1236,20 +1334,71 @@ private fun PdfPageBitmapView(
     bitmap = renderProvider(pageIndex, widthPx, isThumbnail)
   }
 
-  val invertFilter =
-    remember(darkReadingMode) {
-      if (darkReadingMode) {
-        ColorFilter.colorMatrix(
-          ColorMatrix(
-            floatArrayOf(
-              -1f, 0f, 0f, 0f, 240f,
-              0f, -1f, 0f, 0f, 240f,
-              0f, 0f, -1f, 0f, 240f,
-              0f, 0f, 0f, 1f, 0f,
+  val effectiveMode = if (darkReadingMode) ReaderReadingMode.NIGHT else readingMode
+  val paperFilter =
+    remember(effectiveMode, customBgArgb) {
+      when (effectiveMode) {
+        ReaderReadingMode.STANDARD -> null
+        ReaderReadingMode.NIGHT ->
+          ColorFilter.colorMatrix(
+            ColorMatrix(
+              floatArrayOf(
+                -1f, 0f, 0f, 0f, 240f,
+                0f, -1f, 0f, 0f, 240f,
+                0f, 0f, -1f, 0f, 240f,
+                0f, 0f, 0f, 1f, 0f,
+              )
             )
           )
-        )
-      } else null
+        ReaderReadingMode.SEPIA ->
+          ColorFilter.colorMatrix(
+            ColorMatrix(
+              floatArrayOf(
+                0.96f, 0f, 0f, 0f, -6f,
+                0f, 0.90f, 0f, 0f, -12f,
+                0f, 0f, 0.78f, 0f, -20f,
+                0f, 0f, 0f, 1f, 0f,
+              )
+            )
+          )
+        ReaderReadingMode.EYE_COMFORT ->
+          ColorFilter.colorMatrix(
+            ColorMatrix(
+              floatArrayOf(
+                0.98f, 0f, 0f, 0f, -2f,
+                0f, 0.96f, 0f, 0f, -5f,
+                0f, 0f, 0.87f, 0f, -14f,
+                0f, 0f, 0f, 1f, 0f,
+              )
+            )
+          )
+        ReaderReadingMode.CUSTOM -> {
+          val bg = Color(customBgArgb)
+          if (bg.luminance() < 0.45f) {
+            ColorFilter.colorMatrix(
+              ColorMatrix(
+                floatArrayOf(
+                  -1f, 0f, 0f, 0f, bg.red * 255f + 220f,
+                  0f, -1f, 0f, 0f, bg.green * 255f + 220f,
+                  0f, 0f, -1f, 0f, bg.blue * 255f + 220f,
+                  0f, 0f, 0f, 1f, 0f,
+                )
+              )
+            )
+          } else {
+            ColorFilter.colorMatrix(
+              ColorMatrix(
+                floatArrayOf(
+                  bg.red, 0f, 0f, 0f, 0f,
+                  0f, bg.green, 0f, 0f, 0f,
+                  0f, 0f, bg.blue, 0f, 0f,
+                  0f, 0f, 0f, 1f, 0f,
+                )
+              )
+            )
+          }
+        }
+      }
     }
 
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1260,7 +1409,7 @@ private fun PdfPageBitmapView(
         contentDescription = "PDF page ${pageIndex + 1}",
         modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.Fit,
-        colorFilter = invertFilter,
+        colorFilter = paperFilter,
       )
     } else {
       CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)

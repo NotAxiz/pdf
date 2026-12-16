@@ -95,6 +95,8 @@ class DocumentRepository @Inject constructor(
   suspend fun updateReadProgress(docId: Long, pageIndex: Int) =
     documentDao.updateReadProgress(docId, System.currentTimeMillis(), pageIndex)
 
+  suspend fun clearRecentHistory() = documentDao.clearRecentHistory()
+
   suspend fun renameDocument(doc: PdfDocumentItem, newTitle: String): Result<PdfDocumentItem> =
     storage.renameDocument(doc, newTitle)
 

@@ -48,10 +48,18 @@ val PaperOnBackgroundDark = Color(0xFFE7E8EA)
 val PaperSecondaryDark = Color(0xFFA7AFB8)
 val OutlineDark = Color(0xFF3A4149)
 
-enum class AccentPreset(val label: String, val primaryLight: Color, val primaryDark: Color, val containerLight: Color, val containerDark: Color) {
+enum class AccentPreset(
+  val label: String,
+  val primaryLight: Color,
+  val primaryDark: Color,
+  val containerLight: Color,
+  val containerDark: Color,
+) {
   SLATE_NAVY("Slate Navy", Color(0xFF1B3B5A), Color(0xFFA4C9EE), Color(0xFFD6E4F3), Color(0xFF1D4164)),
   TERRACOTTA("Editorial Coral", Color(0xFFB53D24), Color(0xFFFFB4A3), Color(0xFFFFDAD2), Color(0xFF802210)),
   FOREST_SAGE("Forest Sage", Color(0xFF236459), Color(0xFF8CD5C7), Color(0xFFB8EFE3), Color(0xFF154A41)),
   INDIGO_INK("Indigo Ink", Color(0xFF3949AB), Color(0xFFB9C3FF), Color(0xFFDDE1FF), Color(0xFF253282)),
   AMBER_OCHRE("Amber Ochre", Color(0xFF8F5400), Color(0xFFFFB96C), Color(0xFFFFDDB8), Color(0xFF683B00)),
+  PLUM_VIOLET("Plum Berry", Color(0xFF6B3878), Color(0xFFE7B8F5), Color(0xFFF7D8FF), Color(0xFF52235F)),
+  CUSTOM("Custom", Color(0xFF1B3B5A), Color(0xFFA4C9EE), Color(0xFFD6E4F3), Color(0xFF1D4164)),
 }
