@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="140dp"
+    android:height="140dp"
+    android:viewportWidth="140"
+    android:viewportHeight="140">
+    <!-- Subtle editorial backdrop circle -->
+    <path
+        android:fillColor="#1A1B3B5A"
+        android:pathData="M70,12 A58,58 0 1,0 70,128 A58,58 0 1,0 70,12 Z" />
+    <!-- Back document sheet -->
+    <path
+        android:fillColor="#DCE4EC"
+        android:pathData="M48,28 L88,28 L102,42 L102,104 C102,107.3 99.3,110 96,110 L48,110 C44.7,110 42,107.3 42,104 L42,34 C42,30.7 44.7,28 48,28 Z" />
+    <!-- Front document sheet -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1B3B5A"
+        android:strokeWidth="2.5"
+        android:pathData="M38,36 L78,36 L94,52 L94,112 C94,115.3 91.3,118 88,118 L38,118 C34.7,118 32,115.3 32,112 L32,42 C32,38.7 34.7,36 38,36 Z" />
+    <!-- Folded corner -->
+    <path
+        android:fillColor="#E3E9F0"
+        android:strokeColor="#1B3B5A"
+        android:strokeWidth="2"
+        android:pathData="M78,36 L78,52 L94,52 Z" />
+    <!-- Bookmark ribbon accent -->
+    <path
+        android:fillColor="#C84B31"
+        android:pathData="M48,36 L58,36 L58,64 L53,59 L48,64 Z" />
+    <!-- Text lines -->
+    <path
+        android:strokeColor="#8A99A8"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M44,74 L82,74 M44,85 L76,85 M44,96 L68,96" />
+</vector>
