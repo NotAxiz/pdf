@@ -1,0 +1,6 @@
+FolioPDF Debug APK
+File: public/app-debug.apk
+Built from: app/build/outputs/apk/debug/app-debug.apk
+Size: ~73 MB
+
+Note: If AI Studio's browser file explorer filters out binary .apk files, use the AI Studio Settings menu to generate/download the APK or export the project as a ZIP.
