@@ -13,9 +13,6 @@ import com.example.data.notifications.FolioNotificationCategory
 import com.example.data.notifications.FolioNotificationManager
 import com.example.data.pdf.PdfWorkspaceStorage
 import com.example.data.security.AppLockManager
-import com.example.domain.model.AiExplanationStyle
-import com.example.domain.model.AiResponseLength
-import com.example.domain.model.AiSummaryDetail
 import com.example.domain.model.AppPreferences
 import com.example.domain.model.ButtonAppearanceStyle
 import com.example.domain.model.CardAppearanceStyle
@@ -396,42 +393,6 @@ class SettingsViewModel @Inject constructor(
   fun setConfirmBeforeOverwrite(confirm: Boolean) =
     mutatePrefs { p, k -> p[k.CONFIRM_OVERWRITE] = confirm }
 
-  // --- AI Assistant ---
-
-  fun setAiEnabled(enabled: Boolean) =
-    mutatePrefs { p, k -> p[k.AI_ENABLED] = enabled }
-
-  fun setAiLanguage(lang: String) =
-    mutatePrefs { p, k -> p[k.AI_LANGUAGE] = lang }
-
-  fun setAiResponseLength(len: AiResponseLength) =
-    mutatePrefs { p, k -> p[k.AI_RESPONSE_LENGTH] = len.name }
-
-  fun setAiSummaryDetail(detail: AiSummaryDetail) =
-    mutatePrefs { p, k -> p[k.AI_SUMMARY_DETAIL] = detail.name }
-
-  fun setAiExplanationStyle(style: AiExplanationStyle) =
-    mutatePrefs { p, k -> p[k.AI_EXPLANATION_STYLE] = style.name }
-
-  fun setAiIncludeDocumentContext(enabled: Boolean) =
-    mutatePrefs { p, k -> p[k.AI_DOC_CONTEXT] = enabled }
-
-  fun setAiIncludePageReferences(enabled: Boolean) =
-    mutatePrefs { p, k -> p[k.AI_PAGE_REFS] = enabled }
-
-  fun setAiAutoDetectLanguage(enabled: Boolean) =
-    mutatePrefs { p, k -> p[k.AI_AUTO_DETECT_LANG] = enabled }
-
-  fun setRequireUploadConsent(required: Boolean) =
-    mutatePrefs { p, k -> p[k.REQUIRE_UPLOAD_CONSENT] = required }
-
-  fun clearAiHistory() {
-    viewModelScope.launch {
-      preferencesRepository.markAiHistoryCleared()
-      _statusMessage.value = "AI conversation history cleared"
-    }
-  }
-
   // --- Privacy & Security ---
 
   fun setPinAndEnableLock(pin: String) {
@@ -478,9 +439,6 @@ class SettingsViewModel @Inject constructor(
   fun setHideSensitiveThumbnails(hide: Boolean) =
     mutatePrefs { p, k -> p[k.HIDE_SENSITIVE_THUMBS] = hide }
 
-  fun setSecureExternalOpenPrompt(prompt: Boolean) =
-    mutatePrefs { p, k -> p[k.SECURE_EXTERNAL_OPEN] = prompt }
-
   fun clearRecentDocumentsHistory() {
     viewModelScope.launch {
       documentRepository.clearRecentHistory()
@@ -501,9 +459,6 @@ class SettingsViewModel @Inject constructor(
 
   fun setNotifyConversionCompleted(enabled: Boolean) =
     mutatePrefs { p, k -> p[k.NOTIFY_CONVERT] = enabled }
-
-  fun setNotifyAiCompleted(enabled: Boolean) =
-    mutatePrefs { p, k -> p[k.NOTIFY_AI] = enabled }
 
   fun setNotifyBackgroundProgress(enabled: Boolean) =
     mutatePrefs { p, k -> p[k.NOTIFY_PROGRESS] = enabled }
@@ -674,24 +629,10 @@ class SettingsViewModel @Inject constructor(
           p[k.CONFIRM_OVERWRITE] = def.confirmBeforeOverwrite
           _statusMessage.value = "PDF Processing defaults restored"
         }
-      SettingsCategory.AI_ASSISTANT ->
-        mutatePrefs { p, k ->
-          p[k.AI_ENABLED] = def.aiEnabled
-          p[k.AI_LANGUAGE] = def.aiLanguage
-          p[k.AI_RESPONSE_LENGTH] = def.aiResponseLength.name
-          p[k.AI_SUMMARY_DETAIL] = def.aiSummaryDetail.name
-          p[k.AI_EXPLANATION_STYLE] = def.aiExplanationStyle.name
-          p[k.AI_DOC_CONTEXT] = def.aiIncludeDocumentContext
-          p[k.AI_PAGE_REFS] = def.aiIncludePageReferences
-          p[k.AI_AUTO_DETECT_LANG] = def.aiAutoDetectLanguage
-          p[k.REQUIRE_UPLOAD_CONSENT] = def.requireUploadConsent
-          _statusMessage.value = "AI preferences restored"
-        }
       SettingsCategory.PRIVACY_SECURITY ->
         mutatePrefs { p, k ->
           p[k.AUTO_LOCK_TIMEOUT] = def.autoLockTimeoutSec
           p[k.HIDE_SENSITIVE_THUMBS] = def.hideSensitiveThumbnails
-          p[k.SECURE_EXTERNAL_OPEN] = def.secureExternalOpenPrompt
           _statusMessage.value = "Privacy options reset (PIN preserved)"
         }
       SettingsCategory.NOTIFICATIONS ->
@@ -700,7 +641,6 @@ class SettingsViewModel @Inject constructor(
           p[k.NOTIFY_FAILED] = def.notifyProcessingFailed
           p[k.NOTIFY_OCR] = def.notifyOcrCompleted
           p[k.NOTIFY_CONVERT] = def.notifyConversionCompleted
-          p[k.NOTIFY_AI] = def.notifyAiCompleted
           p[k.NOTIFY_PROGRESS] = def.notifyBackgroundProgress
           p[k.NOTIFY_STORAGE] = def.notifyStorageWarnings
           _statusMessage.value = "Notification preferences restored"

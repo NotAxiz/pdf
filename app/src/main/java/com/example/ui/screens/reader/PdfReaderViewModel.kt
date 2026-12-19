@@ -285,6 +285,12 @@ class PdfReaderViewModel @Inject constructor(
       }
   }
 
+  fun getBestCachedBitmap(pageIndex: Int, isThumbnail: Boolean = false): Bitmap? {
+    val path = activeRenderPath.ifBlank { documentFlow.value?.filePath.orEmpty() }
+    if (path.isBlank()) return null
+    return readerEngine.getBestCachedBitmap(path, pageIndex, isThumbnail)
+  }
+
   suspend fun renderPageBitmap(pageIndex: Int, widthPx: Int, isThumbnail: Boolean = false): Bitmap? {
     val path = activeRenderPath.ifBlank { documentFlow.value?.filePath.orEmpty() }
     if (path.isBlank()) return null
@@ -297,6 +303,19 @@ class PdfReaderViewModel @Inject constructor(
       quality = targetQuality,
       isThumbnail = isThumbnail,
     )
+  }
+
+  fun preloadAdjacentPages(centerPage: Int, widthPx: Int) {
+    val path = activeRenderPath.ifBlank { documentFlow.value?.filePath.orEmpty() }
+    if (path.isBlank() || pageCountFlow.value <= 0) return
+    val quality = uiState.value.preferences.renderQuality
+    viewModelScope.launch {
+      listOf(centerPage + 1, centerPage - 1).forEach { target ->
+        if (target in 0 until pageCountFlow.value) {
+          readerEngine.renderPage(path, target, widthPx, quality, isThumbnail = false)
+        }
+      }
+    }
   }
 
   fun onPageChanged(pageIndex: Int) {

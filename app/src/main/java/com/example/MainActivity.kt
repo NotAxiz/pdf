@@ -25,19 +25,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -88,9 +85,9 @@ import com.example.domain.model.AppPreferences
 import com.example.domain.model.IconPackStyle
 import com.example.domain.model.NavBarStyle
 import com.example.domain.model.PdfToolId
-import com.example.ui.navigation.AiAssistantRoute
 import com.example.ui.navigation.FilesRoute
 import com.example.ui.navigation.HomeRoute
+import com.example.ui.navigation.ImageGalleryPdfRoute
 import com.example.ui.navigation.PageOrganizerRoute
 import com.example.ui.navigation.ReaderRoute
 import com.example.ui.navigation.ScannerRoute
@@ -99,7 +96,7 @@ import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.SignatureLibraryRoute
 import com.example.ui.navigation.ToolWorkspaceRoute
 import com.example.ui.navigation.ToolsRoute
-import com.example.ui.screens.ai.AiAssistantScreen
+import com.example.ui.screens.create.CreatePdfGalleryScreen
 import com.example.ui.screens.files.FilesScreen
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.reader.PdfReaderScreen
@@ -126,7 +123,6 @@ class MainActivity : FragmentActivity() {
   @Inject lateinit var notificationManager: FolioNotificationManager
 
   private var pendingExternalDocId by mutableStateOf<Long?>(null)
-  private var pendingExternalUriConfirm by mutableStateOf<Uri?>(null)
   private var isAppLocked by mutableStateOf(false)
   private var lastBackgroundedAtMs: Long = 0L
 
@@ -179,30 +175,6 @@ class MainActivity : FragmentActivity() {
             pendingExternalDocId = pendingExternalDocId,
             onConsumedExternalDoc = { pendingExternalDocId = null },
           )
-
-          pendingExternalUriConfirm?.let { uri ->
-            AlertDialog(
-              onDismissRequest = { pendingExternalUriConfirm = null },
-              title = { Text("Open External PDF?") },
-              text = {
-                Text(
-                  "Import ${workspaceStorage.resolveDisplayName(uri) ?: "selected PDF"} into your workspace so you can read and annotate it?"
-                )
-              },
-              confirmButton = {
-                Button(
-                  onClick = {
-                    val target = uri
-                    pendingExternalUriConfirm = null
-                    importExternalUri(target)
-                  }
-                ) { Text("Import & Open") }
-              },
-              dismissButton = {
-                TextButton(onClick = { pendingExternalUriConfirm = null }) { Text("Cancel") }
-              },
-            )
-          }
         }
       }
     }
@@ -239,14 +211,7 @@ class MainActivity : FragmentActivity() {
   private fun handleIncomingIntent(intent: Intent?) {
     if (intent?.action == Intent.ACTION_VIEW) {
       val uri: Uri = intent.data ?: return
-      lifecycleScope.launch {
-        val prefs = preferencesRepository.preferences.first()
-        if (prefs.secureExternalOpenPrompt) {
-          pendingExternalUriConfirm = uri
-        } else {
-          importExternalUri(uri)
-        }
-      }
+      importExternalUri(uri)
     }
   }
 
@@ -411,13 +376,6 @@ private fun FolioAppShell(
         tag = "nav_tools",
       ),
       TopLevelDestination(
-        route = AiAssistantRoute(),
-        labelRes = R.string.nav_ai,
-        roundedIcon = Icons.Rounded.AutoAwesome,
-        outlinedIcon = Icons.Outlined.AutoAwesome,
-        tag = "nav_ai",
-      ),
-      TopLevelDestination(
         route = SettingsRoute,
         labelRes = R.string.nav_settings,
         roundedIcon = Icons.Rounded.Settings,
@@ -431,7 +389,6 @@ private fun FolioAppShell(
       currentDestination.hasRoute<HomeRoute>() ||
       currentDestination.hasRoute<FilesRoute>() ||
       currentDestination.hasRoute<ToolsRoute>() ||
-      currentDestination.hasRoute<AiAssistantRoute>() ||
       currentDestination.hasRoute<SettingsRoute>()
 
   LaunchedEffect(pendingExternalDocId) {
@@ -579,6 +536,7 @@ private fun FolioAppShell(
             HomeScreen(
               onOpenDocument = { id, page -> navController.navigate(ReaderRoute(id, page)) },
               onOpenScanner = { navController.navigate(ScannerRoute) },
+              onOpenCreateGallery = { navController.navigate(ImageGalleryPdfRoute) },
               onOpenTool = launchToolRoute,
               onOpenAllFiles = { navigateTopLevel(FilesRoute) },
             )
@@ -594,13 +552,15 @@ private fun FolioAppShell(
             ToolsScreen(onLaunchTool = launchToolRoute)
           }
 
-          composable<AiAssistantRoute> { backStackEntry ->
-            val args = backStackEntry.toRoute<AiAssistantRoute>()
-            AiAssistantScreen(
-              documentId = args.documentId,
-              initialPrompt = args.initialPrompt,
-              onOpenDocumentPage = { docId, pageIdx ->
-                navController.navigate(ReaderRoute(docId, pageIdx))
+          composable<ImageGalleryPdfRoute> {
+            CreatePdfGalleryScreen(
+              onBack = { navController.popBackStack() },
+              onOpenDocument = { docId ->
+                navController.popBackStack()
+                navController.navigate(ReaderRoute(docId, 0))
+              },
+              onOpenBlankPdf = {
+                navController.navigate(ToolWorkspaceRoute(toolId = PdfToolId.CREATE_BLANK.name))
               },
             )
           }
@@ -627,9 +587,6 @@ private fun FolioAppShell(
               documentId = args.documentId,
               initialPage = args.initialPage,
               onBack = { navController.popBackStack() },
-              onAskAiWithText = { docId, text ->
-                navController.navigate(AiAssistantRoute(documentId = docId, initialPrompt = text))
-              },
               onOpenOrganizer = { docId ->
                 navController.navigate(PageOrganizerRoute(documentId = docId))
               },
@@ -693,7 +650,6 @@ private fun isRouteSelected(
     is HomeRoute -> currentDestination?.hasRoute<HomeRoute>() == true
     is FilesRoute -> currentDestination?.hasRoute<FilesRoute>() == true
     is ToolsRoute -> currentDestination?.hasRoute<ToolsRoute>() == true
-    is AiAssistantRoute -> currentDestination?.hasRoute<AiAssistantRoute>() == true
     is SettingsRoute -> currentDestination?.hasRoute<SettingsRoute>() == true
     else -> false
   }

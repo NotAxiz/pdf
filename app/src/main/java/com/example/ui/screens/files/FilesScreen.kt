@@ -38,23 +38,32 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MergeType
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -89,6 +98,9 @@ import com.example.ui.components.FolderPickerDialog
 import com.example.ui.components.RenameDocumentDialog
 import com.example.ui.components.StorageUsageBar
 import com.example.ui.components.formatFileSize
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,7 +159,7 @@ fun FilesScreen(
     modifier = modifier.fillMaxSize(),
     snackbarHost = { SnackbarHost(snackbarHostState) },
     floatingActionButton = {
-      if (!isSelectionMode) {
+      if (!isSelectionMode && state.sourceTab == FilesSourceTab.WORKSPACE) {
         FloatingActionButton(
           onClick = {
             importFileLauncher.launch(
@@ -229,12 +241,25 @@ fun FilesScreen(
           Column {
             Text("Files", style = MaterialTheme.typography.headlineMedium)
             Text(
-              text = "${state.documents.size} documents",
+              text =
+                if (state.sourceTab == FilesSourceTab.DEVICE_PDFS) {
+                  "${state.devicePdfs.size} PDFs on device"
+                } else {
+                  "${state.documents.size} documents"
+                },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
           Row(verticalAlignment = Alignment.CenterVertically) {
+            if (state.sourceTab == FilesSourceTab.DEVICE_PDFS) {
+              IconButton(
+                onClick = viewModel::refreshDevicePdfs,
+                modifier = Modifier.testTag("files_refresh_device_pdfs"),
+              ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh device PDFs")
+              }
+            }
             IconButton(onClick = { folderTreeLauncher.launch(null) }) {
               Icon(Icons.Rounded.CreateNewFolder, contentDescription = "Browse device folder")
             }
@@ -258,13 +283,15 @@ fun FilesScreen(
                 )
               }
             }
-            IconButton(onClick = viewModel::toggleGridView) {
-              Icon(
-                imageVector =
-                  if (state.isGridView) Icons.AutoMirrored.Rounded.ViewList
-                  else Icons.Rounded.GridView,
-                contentDescription = "Toggle layout",
-              )
+            if (state.sourceTab == FilesSourceTab.WORKSPACE) {
+              IconButton(onClick = viewModel::toggleGridView) {
+                Icon(
+                  imageVector =
+                    if (state.isGridView) Icons.AutoMirrored.Rounded.ViewList
+                    else Icons.Rounded.GridView,
+                  contentDescription = "Toggle layout",
+                )
+              }
             }
           }
         }
@@ -281,13 +308,47 @@ fun FilesScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        // Segmented switch: Workspace vs All Device PDFs
+        item {
+          SingleChoiceSegmentedButtonRow(
+            modifier = Modifier.fillMaxWidth().testTag("files_source_tabs"),
+          ) {
+            SegmentedButton(
+              selected = state.sourceTab == FilesSourceTab.WORKSPACE,
+              onClick = { viewModel.selectSourceTab(FilesSourceTab.WORKSPACE) },
+              shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+              modifier = Modifier.testTag("files_tab_workspace"),
+            ) {
+              Text("Workspace", maxLines = 1)
+            }
+            SegmentedButton(
+              selected = state.sourceTab == FilesSourceTab.DEVICE_PDFS,
+              onClick = { viewModel.selectSourceTab(FilesSourceTab.DEVICE_PDFS) },
+              shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+              modifier = Modifier.testTag("files_tab_device"),
+            ) {
+              Text(
+                if (state.devicePdfCount > 0) "Device PDFs (${state.devicePdfCount})"
+                else "Device PDFs",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+
         // Search box
         item {
           OutlinedTextField(
             value = state.searchQuery,
             onValueChange = viewModel::onSearchChange,
             modifier = Modifier.fillMaxWidth().testTag("files_search_input"),
-            placeholder = { Text("Filter files by name or folder") },
+            placeholder = {
+              Text(
+                if (state.sourceTab == FilesSourceTab.DEVICE_PDFS) "Search PDFs on device"
+                else "Filter files by name or folder"
+              )
+            },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
               if (state.searchQuery.isNotEmpty()) {
@@ -305,6 +366,175 @@ fun FilesScreen(
                 unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
               ),
           )
+        }
+
+        if (state.sourceTab == FilesSourceTab.DEVICE_PDFS) {
+          if (state.deviceFolders.size > 1) {
+            item {
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(state.deviceFolders, key = { it }) { folder ->
+                  FilterChip(
+                    selected = state.selectedDeviceFolder == folder,
+                    onClick = { viewModel.selectDeviceFolder(folder) },
+                    label = { Text(folder, maxLines = 1) },
+                  )
+                }
+              }
+            }
+          }
+
+          if (state.isLoadingDevicePdfs && state.devicePdfs.isEmpty()) {
+            item {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                  text = "Scanning device PDFs...",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          } else if (state.devicePdfs.isEmpty()) {
+            item {
+              Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(24.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.PictureAsPdf,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(36.dp),
+                  )
+                  Text(
+                    text =
+                      if (state.searchQuery.isNotBlank()) "No matching PDFs"
+                      else "No PDFs found yet",
+                    style = MaterialTheme.typography.titleMedium,
+                  )
+                  Text(
+                    text =
+                      if (state.searchQuery.isNotBlank()) {
+                        "Try a different name or folder filter."
+                      } else {
+                        "Pick a folder like Downloads or Documents to list all PDFs stored there."
+                      },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                      onClick = { folderTreeLauncher.launch(null) },
+                      modifier = Modifier.testTag("device_pdfs_scan_folder_btn"),
+                    ) {
+                      Text("Add folder")
+                    }
+                    OutlinedButton(
+                      onClick = { importFileLauncher.launch(arrayOf("application/pdf")) },
+                    ) {
+                      Text("Pick PDF")
+                    }
+                  }
+                }
+              }
+            }
+          } else {
+            item {
+              Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth().testTag("device_pdfs_list"),
+              ) {
+                Column {
+                  state.devicePdfs.forEachIndexed { idx, entry ->
+                    val dateLabel =
+                      remember(entry.modifiedAtMs) {
+                        if (entry.modifiedAtMs > 0L) {
+                          SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+                            .format(Date(entry.modifiedAtMs))
+                        } else ""
+                      }
+                    val meta =
+                      buildList {
+                        add(entry.folderName)
+                        if (entry.sizeBytes > 0L) add(formatFileSize(entry.sizeBytes))
+                        if (dateLabel.isNotBlank()) add(dateLabel)
+                      }.joinToString(" · ")
+
+                    Row(
+                      modifier =
+                        Modifier.fillMaxWidth()
+                          .clickable {
+                            viewModel.importFileUri(entry.uri) { docId -> onOpenDocument(docId, 0) }
+                          }
+                          .padding(horizontal = 14.dp, vertical = 12.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.PictureAsPdf,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                      )
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                          text =
+                            if (state.preferences.showFileExtensions) entry.displayName
+                            else entry.title,
+                          style = MaterialTheme.typography.bodyLarge,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                          text = meta,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                    }
+                    if (idx < state.devicePdfs.lastIndex) {
+                      HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.padding(start = 52.dp, end = 14.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
+
+            item {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.Center,
+              ) {
+                TextButton(onClick = { folderTreeLauncher.launch(null) }) {
+                  Icon(
+                    imageVector = Icons.Rounded.CreateNewFolder,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Add another folder")
+                }
+              }
+            }
+          }
+          return@LazyColumn
         }
 
         // Workspace folder chips / cards + SAF folders

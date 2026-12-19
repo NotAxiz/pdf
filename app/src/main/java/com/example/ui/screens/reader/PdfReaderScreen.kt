@@ -13,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +44,6 @@ import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
@@ -140,6 +140,7 @@ import com.example.domain.model.ReadingDirection
 import com.example.domain.model.ToolbarAppearanceStyle
 import com.example.domain.model.ToolbarLabelMode
 import com.example.ui.screens.settings.iconForToolbarAction
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -149,7 +150,6 @@ fun PdfReaderScreen(
   documentId: Long,
   initialPage: Int,
   onBack: () -> Unit,
-  onAskAiWithText: (docId: Long, text: String) -> Unit,
   onOpenOrganizer: (docId: Long) -> Unit,
   viewModel: PdfReaderViewModel = hiltViewModel(),
 ) {
@@ -342,14 +342,6 @@ fun PdfReaderScreen(
               Icon(Icons.Rounded.MoreVert, contentDescription = "More reader options")
             }
             DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
-              DropdownMenuItem(
-                text = { Text("Ask AI about this PDF") },
-                leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
-                onClick = {
-                  showOverflow = false
-                  onAskAiWithText(documentId, "")
-                },
-              )
               DropdownMenuItem(
                 text = { Text("Select & copy page text") },
                 leadingIcon = { Icon(Icons.Rounded.SelectAll, contentDescription = null) },
@@ -554,21 +546,13 @@ fun PdfReaderScreen(
                 }
               }
 
-              // Reading progress bar + page scrubber
+              // Reading progress indicator
               if (state.preferences.showReadingProgress) {
                 val progress =
                   if (state.pageCount > 1) state.currentPage.toFloat() / (state.pageCount - 1) else 1f
                 LinearProgressIndicator(
                   progress = { progress },
                   modifier = Modifier.fillMaxWidth().height(3.dp),
-                )
-              }
-              if (state.pageCount > 1) {
-                Slider(
-                  value = state.currentPage.toFloat(),
-                  onValueChange = { jumpToPage(it.toInt()) },
-                  valueRange = 0f..(state.pageCount - 1).toFloat(),
-                  modifier = Modifier.padding(horizontal = 16.dp).height(28.dp),
                 )
               }
 
@@ -610,7 +594,6 @@ fun PdfReaderScreen(
                         viewModel.shareIntent()?.let { intent ->
                           context.startActivity(Intent.createChooser(intent, "Share PDF"))
                         }
-                      ReaderToolbarAction.ASK_AI -> onAskAiWithText(documentId, "")
                     }
                   }
                   Column(
@@ -709,35 +692,84 @@ fun PdfReaderScreen(
         }
 
         is ReaderLoadState.Ready -> {
+          var localZoom by remember { mutableFloatStateOf(state.zoom) }
           var panX by remember { mutableFloatStateOf(0f) }
           var panY by remember { mutableFloatStateOf(0f) }
+          var settledZoomTier by remember { mutableIntStateOf(0) }
+
+          // Keep localZoom in sync when user changes zoom via toolbar buttons / fit modes
+          LaunchedEffect(state.zoom) {
+            if (kotlin.math.abs(state.zoom - localZoom) > 0.04f) {
+              localZoom = state.zoom
+              if (state.zoom <= 1.04f) {
+                panX = 0f
+                panY = 0f
+              }
+            }
+          }
+
+          // Debounce bitmap resolution tier upgrade & ViewModel zoom sync after gesture settles
+          LaunchedEffect(localZoom) {
+            delay(160)
+            val desiredTier = if (localZoom > 1.32f) 1 else 0
+            settledZoomTier = desiredTier
+            if (kotlin.math.abs(localZoom - state.zoom) > 0.02f) {
+              viewModel.setZoom(localZoom, "Pinch")
+            }
+          }
 
           BoxWithConstraints(
             modifier =
               Modifier.fillMaxSize().let { base ->
                 if (!state.isEditMode) {
-                  base.pointerInput(state.zoom) {
-                    detectTransformGestures { _, pan, zoomDelta, _ ->
-                      if (zoomDelta != 1f) {
-                        viewModel.setZoom(state.zoom * zoomDelta, "Pinch")
-                      }
-                      if (state.zoom > 1.05f) {
-                        panX = (panX + pan.x).coerceIn(-600f, 600f)
-                        panY = (panY + pan.y).coerceIn(-600f, 600f)
-                      } else {
-                        panX = 0f
-                        panY = 0f
+                  base
+                    .pointerInput(Unit) {
+                      detectTapGestures(
+                        onDoubleTap = {
+                          if (localZoom > 1.25f) {
+                            localZoom = 1f
+                            panX = 0f
+                            panY = 0f
+                          } else {
+                            localZoom = 2.1f
+                          }
+                        }
+                      )
+                    }
+                    .pointerInput(Unit) {
+                      detectTransformGestures { _, pan, zoomDelta, _ ->
+                        val nextZoom = (localZoom * zoomDelta).coerceIn(0.85f, 3.5f)
+                        localZoom = nextZoom
+                        if (nextZoom > 1.04f) {
+                          val maxPanX = (size.width * (nextZoom - 1f)) / 2f
+                          val maxPanY = (size.height * (nextZoom - 1f)) / 2f
+                          panX = (panX + pan.x).coerceIn(-maxPanX, maxPanX)
+                          panY = (panY + pan.y).coerceIn(-maxPanY, maxPanY)
+                        } else {
+                          panX = 0f
+                          panY = 0f
+                        }
                       }
                     }
-                  }
                 } else base
               }
           ) {
-            val containerWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx().toInt() }
+            val containerWidthPx =
+              with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx().toInt() }
+            val baseRenderWidthPx = containerWidthPx.coerceIn(720, 1280)
+            val zoomedRenderWidthPx = (baseRenderWidthPx * 1.55f).toInt().coerceAtMost(1920)
+            val effectiveRenderWidthPx =
+              if (settledZoomTier > 0) zoomedRenderWidthPx else baseRenderWidthPx
+
+            // Preload adjacent pages silently so scrolling feels instant
+            LaunchedEffect(state.currentPage, baseRenderWidthPx) {
+              viewModel.preloadAdjacentPages(state.currentPage, baseRenderWidthPx)
+            }
+
             val pageRenderModifier =
               Modifier.graphicsLayer {
-                scaleX = state.zoom
-                scaleY = state.zoom
+                scaleX = localZoom
+                scaleY = localZoom
                 translationX = panX
                 translationY = panY
               }
@@ -757,10 +789,12 @@ fun PdfReaderScreen(
                 ) {
                   items(state.pageCount, key = { it }) { pageIdx ->
                     val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
+                    val targetWidth =
+                      if (pageIdx == state.currentPage) effectiveRenderWidthPx else baseRenderWidthPx
                     PdfPageWithEditorCard(
                       pageIndex = pageIdx,
                       aspectRatio = ratio,
-                      renderWidthPx = (containerWidthPx * state.zoom.coerceAtMost(2f)).toInt(),
+                      renderWidthPx = targetWidth,
                       darkReadingMode = state.darkReadingMode,
                       state = state,
                       viewModel = viewModel,
@@ -778,6 +812,8 @@ fun PdfReaderScreen(
                   modifier = Modifier.fillMaxSize().then(pageRenderModifier),
                 ) { pageIdx ->
                   val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
+                  val targetWidth =
+                    if (pageIdx == state.currentPage) effectiveRenderWidthPx else baseRenderWidthPx
                   Box(
                     modifier = Modifier.fillMaxSize().padding(12.dp),
                     contentAlignment = Alignment.Center,
@@ -785,7 +821,7 @@ fun PdfReaderScreen(
                     PdfPageWithEditorCard(
                       pageIndex = pageIdx,
                       aspectRatio = ratio,
-                      renderWidthPx = (containerWidthPx * state.zoom.coerceAtMost(2f)).toInt(),
+                      renderWidthPx = targetWidth,
                       darkReadingMode = state.darkReadingMode,
                       state = state,
                       viewModel = viewModel,
@@ -1003,28 +1039,15 @@ fun PdfReaderScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text("Page ${state.currentPage + 1} Text", style = MaterialTheme.typography.titleMedium)
-          Row {
-            TextButton(
-              onClick = {
-                clipboard.setText(AnnotatedString(state.extractedPageText))
-              },
-              enabled = state.extractedPageText.isNotBlank(),
-            ) {
-              Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(4.dp))
-              Text("Copy All")
-            }
-            TextButton(
-              onClick = {
-                showTextSelectionSheet = false
-                onAskAiWithText(documentId, state.extractedPageText.take(1600))
-              },
-              enabled = state.extractedPageText.isNotBlank(),
-            ) {
-              Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(4.dp))
-              Text("Ask AI")
-            }
+          TextButton(
+            onClick = {
+              clipboard.setText(AnnotatedString(state.extractedPageText))
+            },
+            enabled = state.extractedPageText.isNotBlank(),
+          ) {
+            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Copy All")
           }
         }
         Surface(
@@ -1291,11 +1314,12 @@ private fun PdfPageWithEditorCard(
     Box(modifier = Modifier.fillMaxSize()) {
       PdfPageBitmapView(
         pageIndex = pageIndex,
-        widthPx = renderWidthPx.coerceIn(400, 1800),
+        widthPx = renderWidthPx.coerceIn(480, 1920),
         isThumbnail = false,
         darkReadingMode = darkReadingMode,
         readingMode = state.preferences.readerReadingMode,
         customBgArgb = state.preferences.customPdfBgArgb,
+        cachedProvider = { p, t -> viewModel.getBestCachedBitmap(p, t) },
         renderProvider = { p, w, t -> viewModel.renderPageBitmap(p, w, t) },
       )
       PageEditorOverlayLayer(
@@ -1326,12 +1350,24 @@ private fun PdfPageBitmapView(
   darkReadingMode: Boolean,
   readingMode: ReaderReadingMode = ReaderReadingMode.STANDARD,
   customBgArgb: Long = 0xFFFFFFFFL,
+  cachedProvider: ((Int, Boolean) -> Bitmap?)? = null,
   renderProvider: suspend (Int, Int, Boolean) -> Bitmap?,
 ) {
-  var bitmap by remember(pageIndex, widthPx, isThumbnail) { mutableStateOf<Bitmap?>(null) }
+  var bitmap by remember(pageIndex, isThumbnail) {
+    mutableStateOf(cachedProvider?.invoke(pageIndex, isThumbnail))
+  }
 
   LaunchedEffect(pageIndex, widthPx, isThumbnail) {
-    bitmap = renderProvider(pageIndex, widthPx, isThumbnail)
+    val existing = bitmap
+    if (existing != null && !existing.isRecycled && existing.width >= widthPx) {
+      return@LaunchedEffect
+    }
+    val rendered = renderProvider(pageIndex, widthPx, isThumbnail)
+    if (rendered != null && !rendered.isRecycled) {
+      if (existing == null || existing.isRecycled || rendered.width >= existing.width) {
+        bitmap = rendered
+      }
+    }
   }
 
   val effectiveMode = if (darkReadingMode) ReaderReadingMode.NIGHT else readingMode

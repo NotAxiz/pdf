@@ -11,9 +11,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.domain.model.AiExplanationStyle
-import com.example.domain.model.AiResponseLength
-import com.example.domain.model.AiSummaryDetail
 import com.example.domain.model.AppPreferences
 import com.example.domain.model.ButtonAppearanceStyle
 import com.example.domain.model.CardAppearanceStyle
@@ -140,32 +137,18 @@ class PreferencesRepository @Inject constructor(
     val AUTO_OPEN_PROCESSED = booleanPreferencesKey("auto_open_processed")
     val CONFIRM_OVERWRITE = booleanPreferencesKey("confirm_overwrite")
 
-    // AI Assistant
-    val AI_ENABLED = booleanPreferencesKey("ai_enabled")
-    val AI_LANGUAGE = stringPreferencesKey("ai_language")
-    val AI_RESPONSE_LENGTH = stringPreferencesKey("ai_response_length")
-    val AI_SUMMARY_DETAIL = stringPreferencesKey("ai_summary_detail")
-    val AI_EXPLANATION_STYLE = stringPreferencesKey("ai_explanation_style")
-    val AI_DOC_CONTEXT = booleanPreferencesKey("ai_doc_context")
-    val AI_PAGE_REFS = booleanPreferencesKey("ai_page_refs")
-    val AI_AUTO_DETECT_LANG = booleanPreferencesKey("ai_auto_detect_lang")
-    val REQUIRE_UPLOAD_CONSENT = booleanPreferencesKey("require_upload_consent")
-    val AI_HISTORY_CLEARED_AT = longPreferencesKey("ai_history_cleared_at")
-
     // Privacy & Security
     val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
     val BIOMETRIC_UNLOCK = booleanPreferencesKey("biometric_unlock")
     val APP_PIN_HASH = stringPreferencesKey("app_pin_hash")
     val AUTO_LOCK_TIMEOUT = intPreferencesKey("auto_lock_timeout")
     val HIDE_SENSITIVE_THUMBS = booleanPreferencesKey("hide_sensitive_thumbs")
-    val SECURE_EXTERNAL_OPEN = booleanPreferencesKey("secure_external_open")
 
     // Notifications
     val NOTIFY_DONE = booleanPreferencesKey("notify_done")
     val NOTIFY_FAILED = booleanPreferencesKey("notify_failed")
     val NOTIFY_OCR = booleanPreferencesKey("notify_ocr")
     val NOTIFY_CONVERT = booleanPreferencesKey("notify_convert")
-    val NOTIFY_AI = booleanPreferencesKey("notify_ai")
     val NOTIFY_PROGRESS = booleanPreferencesKey("notify_progress")
     val NOTIFY_STORAGE = booleanPreferencesKey("notify_storage")
 
@@ -281,30 +264,17 @@ class PreferencesRepository @Inject constructor(
         autoOpenProcessedPdf = p[Keys.AUTO_OPEN_PROCESSED] ?: defaults.autoOpenProcessedPdf,
         confirmBeforeOverwrite = p[Keys.CONFIRM_OVERWRITE] ?: defaults.confirmBeforeOverwrite,
 
-        aiEnabled = p[Keys.AI_ENABLED] ?: defaults.aiEnabled,
-        aiLanguage = p[Keys.AI_LANGUAGE] ?: defaults.aiLanguage,
-        aiResponseLength = p.enumOr(Keys.AI_RESPONSE_LENGTH, defaults.aiResponseLength),
-        aiSummaryDetail = p.enumOr(Keys.AI_SUMMARY_DETAIL, defaults.aiSummaryDetail),
-        aiExplanationStyle = p.enumOr(Keys.AI_EXPLANATION_STYLE, defaults.aiExplanationStyle),
-        aiIncludeDocumentContext = p[Keys.AI_DOC_CONTEXT] ?: defaults.aiIncludeDocumentContext,
-        aiIncludePageReferences = p[Keys.AI_PAGE_REFS] ?: defaults.aiIncludePageReferences,
-        aiAutoDetectLanguage = p[Keys.AI_AUTO_DETECT_LANG] ?: defaults.aiAutoDetectLanguage,
-        requireUploadConsent = p[Keys.REQUIRE_UPLOAD_CONSENT] ?: defaults.requireUploadConsent,
-        aiHistoryClearedAt = p[Keys.AI_HISTORY_CLEARED_AT] ?: defaults.aiHistoryClearedAt,
-
         appLockEnabled = p[Keys.APP_LOCK_ENABLED] ?: defaults.appLockEnabled,
         biometricUnlockEnabled = p[Keys.BIOMETRIC_UNLOCK] ?: defaults.biometricUnlockEnabled,
         appPinHash = p[Keys.APP_PIN_HASH]?.ifBlank { null },
         autoLockTimeoutSec = p[Keys.AUTO_LOCK_TIMEOUT] ?: defaults.autoLockTimeoutSec,
         hideSensitiveThumbnails =
           p[Keys.HIDE_SENSITIVE_THUMBS] ?: defaults.hideSensitiveThumbnails,
-        secureExternalOpenPrompt = p[Keys.SECURE_EXTERNAL_OPEN] ?: defaults.secureExternalOpenPrompt,
 
         notifyProcessingCompleted = p[Keys.NOTIFY_DONE] ?: defaults.notifyProcessingCompleted,
         notifyProcessingFailed = p[Keys.NOTIFY_FAILED] ?: defaults.notifyProcessingFailed,
         notifyOcrCompleted = p[Keys.NOTIFY_OCR] ?: defaults.notifyOcrCompleted,
         notifyConversionCompleted = p[Keys.NOTIFY_CONVERT] ?: defaults.notifyConversionCompleted,
-        notifyAiCompleted = p[Keys.NOTIFY_AI] ?: defaults.notifyAiCompleted,
         notifyBackgroundProgress = p[Keys.NOTIFY_PROGRESS] ?: defaults.notifyBackgroundProgress,
         notifyStorageWarnings = p[Keys.NOTIFY_STORAGE] ?: defaults.notifyStorageWarnings,
 
@@ -435,29 +405,16 @@ class PreferencesRepository @Inject constructor(
     val AUTO_OPEN_PROCESSED = Keys.AUTO_OPEN_PROCESSED
     val CONFIRM_OVERWRITE = Keys.CONFIRM_OVERWRITE
 
-    val AI_ENABLED = Keys.AI_ENABLED
-    val AI_LANGUAGE = Keys.AI_LANGUAGE
-    val AI_RESPONSE_LENGTH = Keys.AI_RESPONSE_LENGTH
-    val AI_SUMMARY_DETAIL = Keys.AI_SUMMARY_DETAIL
-    val AI_EXPLANATION_STYLE = Keys.AI_EXPLANATION_STYLE
-    val AI_DOC_CONTEXT = Keys.AI_DOC_CONTEXT
-    val AI_PAGE_REFS = Keys.AI_PAGE_REFS
-    val AI_AUTO_DETECT_LANG = Keys.AI_AUTO_DETECT_LANG
-    val REQUIRE_UPLOAD_CONSENT = Keys.REQUIRE_UPLOAD_CONSENT
-    val AI_HISTORY_CLEARED_AT = Keys.AI_HISTORY_CLEARED_AT
-
     val APP_LOCK_ENABLED = Keys.APP_LOCK_ENABLED
     val BIOMETRIC_UNLOCK = Keys.BIOMETRIC_UNLOCK
     val APP_PIN_HASH = Keys.APP_PIN_HASH
     val AUTO_LOCK_TIMEOUT = Keys.AUTO_LOCK_TIMEOUT
     val HIDE_SENSITIVE_THUMBS = Keys.HIDE_SENSITIVE_THUMBS
-    val SECURE_EXTERNAL_OPEN = Keys.SECURE_EXTERNAL_OPEN
 
     val NOTIFY_DONE = Keys.NOTIFY_DONE
     val NOTIFY_FAILED = Keys.NOTIFY_FAILED
     val NOTIFY_OCR = Keys.NOTIFY_OCR
     val NOTIFY_CONVERT = Keys.NOTIFY_CONVERT
-    val NOTIFY_AI = Keys.NOTIFY_AI
     val NOTIFY_PROGRESS = Keys.NOTIFY_PROGRESS
     val NOTIFY_STORAGE = Keys.NOTIFY_STORAGE
 
@@ -478,10 +435,6 @@ class PreferencesRepository @Inject constructor(
 
   suspend fun saveSavedZoom(zoom: Float) {
     context.dataStore.edit { it[Keys.SAVED_ZOOM] = zoom }
-  }
-
-  suspend fun markAiHistoryCleared() {
-    context.dataStore.edit { it[Keys.AI_HISTORY_CLEARED_AT] = System.currentTimeMillis() }
   }
 
   suspend fun resetAll() {
@@ -560,22 +513,6 @@ class PreferencesRepository @Inject constructor(
 
   suspend fun updateMemoryOptimization(enabled: Boolean) {
     context.dataStore.edit { it[Keys.MEMORY_OPTIMIZATION] = enabled }
-  }
-
-  suspend fun updateAiEnabled(enabled: Boolean) {
-    context.dataStore.edit { it[Keys.AI_ENABLED] = enabled }
-  }
-
-  suspend fun updateAiLanguage(language: String) {
-    context.dataStore.edit { it[Keys.AI_LANGUAGE] = language }
-  }
-
-  suspend fun updateAiResponseLength(length: AiResponseLength) {
-    context.dataStore.edit { it[Keys.AI_RESPONSE_LENGTH] = length.name }
-  }
-
-  suspend fun updateRequireUploadConsent(require: Boolean) {
-    context.dataStore.edit { it[Keys.REQUIRE_UPLOAD_CONSENT] = require }
   }
 
   private inline fun <reified T : Enum<T>> Preferences.enumOr(

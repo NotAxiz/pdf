@@ -82,9 +82,9 @@ class SettingsAndSecurityRobolectricTest {
 
       val pinHash = lockManager.hashPin("1357")
       val reorderedToolbar =
-        listOf(ReaderToolbarAction.ASK_AI, ReaderToolbarAction.SEARCH) +
+        listOf(ReaderToolbarAction.BOOKMARK, ReaderToolbarAction.SEARCH) +
           ReaderToolbarAction.entries.filterNot {
-            it == ReaderToolbarAction.ASK_AI || it == ReaderToolbarAction.SEARCH
+            it == ReaderToolbarAction.BOOKMARK || it == ReaderToolbarAction.SEARCH
           }
 
       repo.editPreferences { prefs, keys ->
@@ -110,7 +110,7 @@ class SettingsAndSecurityRobolectricTest {
       assertEquals(IconPackStyle.OUTLINED, loaded.iconStyle)
       assertEquals(UiDensity.COMPACT, loaded.uiDensity)
       assertEquals(ReaderReadingMode.SEPIA, loaded.readerReadingMode)
-      assertEquals(ReaderToolbarAction.ASK_AI, loaded.toolbarActionOrder.first())
+      assertEquals(ReaderToolbarAction.BOOKMARK, loaded.toolbarActionOrder.first())
       assertTrue(ReaderToolbarAction.PRINT in loaded.hiddenToolbarActions)
       assertTrue(loaded.appLockEnabled)
       assertTrue(lockManager.verifyPin("1357", loaded.appPinHash))

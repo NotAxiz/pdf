@@ -17,20 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Pin
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,14 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.R
-import com.example.domain.model.AiExplanationStyle
-import com.example.domain.model.AiResponseLength
-import com.example.domain.model.AiSummaryDetail
 import com.example.domain.model.AppPreferences
 import com.example.domain.model.CompressionPreset
 import com.example.domain.model.ImageScaleMode
@@ -192,172 +182,6 @@ fun PdfProcessingSettingsContent(
 }
 
 @Composable
-fun AiAssistantSettingsContent(
-  prefs: AppPreferences,
-  viewModel: SettingsViewModel,
-  modifier: Modifier = Modifier,
-) {
-  var showLanguageDialog by remember { mutableStateOf(false) }
-  var showClearDialog by remember { mutableStateOf(false) }
-
-  LazyColumn(
-    modifier = modifier.fillMaxSize(),
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    item {
-      Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Text(
-          text = stringResource(R.string.ai_firebase_notice),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSecondaryContainer,
-          modifier = Modifier.padding(14.dp),
-        )
-      }
-    }
-
-    item { AiResponseLivePreviewCard(prefs = prefs) }
-
-    item {
-      PreferenceGroup(
-        title = "Assistant Availability & Language",
-        subtitle = "Control AI entry points and response language",
-        icon = Icons.Rounded.AutoAwesome,
-      ) {
-        PreferenceSwitchRow(
-          title = "Enable AI Assistant",
-          subtitle = "Show the AI tab and 'Ask AI' shortcuts in Reader & Files",
-          checked = prefs.aiEnabled,
-          onCheckedChange = viewModel::setAiEnabled,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "Auto-detect document language",
-          subtitle = "Match summary language to extracted PDF text when possible",
-          checked = prefs.aiAutoDetectLanguage,
-          onCheckedChange = viewModel::setAiAutoDetectLanguage,
-        )
-        GroupDivider()
-        PreferenceActionRow(
-          title = "Preferred response language",
-          subtitle = "Used when auto-detect is off or ambiguous",
-          trailingBadge = prefs.aiLanguage,
-          onClick = { showLanguageDialog = true },
-        )
-      }
-    }
-
-    item {
-      PreferenceGroup(
-        title = "Output Style & Context",
-        subtitle = "Shape how summaries, answers, and citations are formatted",
-        icon = Icons.Rounded.Psychology,
-      ) {
-        PreferenceChipGroup(
-          title = "Response length",
-          options = AiResponseLength.entries,
-          selected = prefs.aiResponseLength,
-          labelFor = { it.label },
-          onSelect = viewModel::setAiResponseLength,
-        )
-        GroupDivider()
-        PreferenceChipGroup(
-          title = "Summary detail level",
-          options = AiSummaryDetail.entries,
-          selected = prefs.aiSummaryDetail,
-          labelFor = { it.label },
-          onSelect = viewModel::setAiSummaryDetail,
-        )
-        GroupDivider()
-        PreferenceChipGroup(
-          title = "Explanation style",
-          options = AiExplanationStyle.entries,
-          selected = prefs.aiExplanationStyle,
-          labelFor = { it.label },
-          onSelect = viewModel::setAiExplanationStyle,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "Include document context",
-          subtitle = "Send relevant page snippets with your question",
-          checked = prefs.aiIncludeDocumentContext,
-          onCheckedChange = viewModel::setAiIncludeDocumentContext,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "Include page references",
-          subtitle = "Cite matching page numbers in assistant replies",
-          checked = prefs.aiIncludePageReferences,
-          onCheckedChange = viewModel::setAiIncludePageReferences,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "Require consent before extracting text",
-          subtitle = "Prompt before sending document text to assistant workflows",
-          checked = prefs.requireUploadConsent,
-          onCheckedChange = viewModel::setRequireUploadConsent,
-        )
-        GroupDivider()
-        PreferenceActionRow(
-          title = "Clear AI conversation history",
-          subtitle = "Reset in-app assistant chat messages",
-          leadingIcon = Icons.Rounded.DeleteSweep,
-          destructive = true,
-          onClick = { showClearDialog = true },
-        )
-      }
-    }
-  }
-
-  if (showLanguageDialog) {
-    val languages = listOf("English", "Spanish", "French", "German", "Portuguese", "Japanese", "Hindi")
-    AlertDialog(
-      onDismissRequest = { showLanguageDialog = false },
-      title = { Text("Preferred AI Language") },
-      text = {
-        Column {
-          languages.forEach { lang ->
-            ListItem(
-              headlineContent = { Text(lang) },
-              trailingContent = {
-                if (prefs.aiLanguage == lang) Icon(Icons.Rounded.Check, contentDescription = null)
-              },
-              modifier =
-                Modifier.clickable {
-                  viewModel.setAiLanguage(lang)
-                  showLanguageDialog = false
-                },
-            )
-          }
-        }
-      },
-      confirmButton = { TextButton(onClick = { showLanguageDialog = false }) { Text("Close") } },
-    )
-  }
-
-  if (showClearDialog) {
-    AlertDialog(
-      onDismissRequest = { showClearDialog = false },
-      title = { Text("Clear AI History?") },
-      text = { Text("Current AI chat turns and extracted context buffer will be cleared.") },
-      confirmButton = {
-        Button(
-          onClick = {
-            viewModel.clearAiHistory()
-            showClearDialog = false
-          }
-        ) { Text("Clear") }
-      },
-      dismissButton = { TextButton(onClick = { showClearDialog = false }) { Text("Cancel") } },
-    )
-  }
-}
-
-@Composable
 fun PrivacySecuritySettingsContent(
   prefs: AppPreferences,
   state: SettingsUiState,
@@ -448,16 +272,9 @@ fun PrivacySecuritySettingsContent(
       ) {
         PreferenceSwitchRow(
           title = "Hide sensitive thumbnails",
-          subtitle = "Show clean neutral badges instead of page previews for locked/private docs",
+          subtitle = "Show neutral placeholders instead of page previews",
           checked = prefs.hideSensitiveThumbnails,
           onCheckedChange = viewModel::setHideSensitiveThumbnails,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "Confirm before importing external PDFs",
-          subtitle = "Verify storage copy when opening files from other apps",
-          checked = prefs.secureExternalOpenPrompt,
-          onCheckedChange = viewModel::setSecureExternalOpenPrompt,
         )
         GroupDivider()
         PreferenceActionRow(
@@ -657,13 +474,6 @@ fun NotificationsSettingsContent(
           subtitle = "Notify when DOCX, HTML, Image, or Text exports finish",
           checked = prefs.notifyConversionCompleted,
           onCheckedChange = viewModel::setNotifyConversionCompleted,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "AI task completed",
-          subtitle = "Alert when background document analysis completes",
-          checked = prefs.notifyAiCompleted,
-          onCheckedChange = viewModel::setNotifyAiCompleted,
         )
         GroupDivider()
         PreferenceSwitchRow(

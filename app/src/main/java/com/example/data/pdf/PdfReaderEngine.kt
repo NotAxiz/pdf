@@ -61,9 +61,21 @@ class PdfReaderEngine @Inject constructor(
   private var activeRenderer: PdfRenderer? = null
 
   private val bitmapCache =
-    object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024L / 8L).toInt().coerceIn(16 * 1024, 96 * 1024)) {
+    object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024L / 6L).toInt().coerceIn(24 * 1024, 128 * 1024)) {
       override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
+  private val latestKeyByPage = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+  fun getBestCachedBitmap(
+    filePath: String,
+    pageIndex: Int,
+    isThumbnail: Boolean = false,
+  ): Bitmap? {
+    val pageKey = "${filePath}_${pageIndex}_$isThumbnail"
+    val latest = latestKeyByPage[pageKey] ?: return null
+    val bmp = bitmapCache.get(latest)
+    return if (bmp != null && !bmp.isRecycled) bmp else null
+  }
 
   suspend fun openDocument(file: File, password: String? = null): Result<PdfOpenInfo> =
     withContext(Dispatchers.IO) {
@@ -167,31 +179,46 @@ class PdfReaderEngine @Inject constructor(
     isThumbnail: Boolean = false,
   ): Bitmap? =
     withContext(Dispatchers.IO) {
-      val clampedWidth = widthPx.coerceIn(120, if (isThumbnail) 320 else 2200)
-      val cacheKey = "${filePath}_${pageIndex}_${clampedWidth}_${quality.name}_$isThumbnail"
+      val maxForQuality =
+        when {
+          isThumbnail -> 280
+          quality == RenderQuality.BALANCED -> 1440
+          quality == RenderQuality.HIGH -> 1840
+          else -> 2160
+        }
+      val targetW = widthPx.coerceIn(if (isThumbnail) 120 else 480, maxForQuality)
+      // Bucket to nearest 64px so minor layout variations share cache entries
+      val bucketedW = if (isThumbnail) targetW else ((targetW + 32) / 64) * 64
+      val cacheKey = "${filePath}_${pageIndex}_${bucketedW}_$isThumbnail"
       bitmapCache.get(cacheKey)?.let { cached ->
         if (!cached.isRecycled) return@withContext cached
       }
 
       renderMutex.withLock {
+        // Re-check after acquiring mutex in case another coroutine just rendered it
+        bitmapCache.get(cacheKey)?.let { cached ->
+          if (!cached.isRecycled) return@withLock cached
+        }
         val renderer = activeRenderer ?: return@withLock null
         if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withLock null
         runCatching {
           renderer.openPage(pageIndex).use { page ->
-            val scaleFactor = if (isThumbnail) 1f else quality.scaleFactor.coerceAtMost(2.2f)
-            val targetW = (clampedWidth * scaleFactor).toInt().coerceIn(120, 2400)
             val aspect = page.height.toFloat() / page.width.coerceAtLeast(1)
-            val targetH = (targetW * aspect).toInt().coerceIn(120, 3400)
-            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            val targetH = (bucketedW * aspect).toInt().coerceIn(120, 3200)
+            val bmp = Bitmap.createBitmap(bucketedW, targetH, Bitmap.Config.ARGB_8888)
             Canvas(bmp).drawColor(Color.WHITE)
             page.render(
               bmp,
               null,
               null,
-              if (isThumbnail) PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
-              else PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
+              PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
             )
             bitmapCache.put(cacheKey, bmp)
+            val pageKey = "${filePath}_${pageIndex}_$isThumbnail"
+            val prev = latestKeyByPage[pageKey]?.let { bitmapCache.get(it) }
+            if (prev == null || prev.isRecycled || bmp.width >= prev.width) {
+              latestKeyByPage[pageKey] = cacheKey
+            }
             bmp
           }
         }.getOrNull()

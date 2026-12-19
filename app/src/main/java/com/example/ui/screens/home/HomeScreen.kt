@@ -88,6 +88,7 @@ import com.example.ui.components.icon
 fun HomeScreen(
   onOpenDocument: (Long, Int) -> Unit,
   onOpenScanner: () -> Unit,
+  onOpenCreateGallery: () -> Unit,
   onOpenTool: (PdfToolId) -> Unit,
   onOpenAllFiles: () -> Unit,
   modifier: Modifier = Modifier,
@@ -97,7 +98,6 @@ fun HomeScreen(
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
 
-  var showCreateDialog by remember { mutableStateOf(false) }
   var actionDoc by remember { mutableStateOf<PdfDocumentItem?>(null) }
   var renameDoc by remember { mutableStateOf<PdfDocumentItem?>(null) }
   var moveDoc by remember { mutableStateOf<PdfDocumentItem?>(null) }
@@ -222,7 +222,7 @@ fun HomeScreen(
             Text("Import", maxLines = 1)
           }
           OutlinedButton(
-            onClick = { showCreateDialog = true },
+            onClick = onOpenCreateGallery,
             modifier = Modifier.weight(1f).height(48.dp).testTag("home_create_pdf_btn"),
             shape = MaterialTheme.shapes.medium,
           ) {
@@ -471,19 +471,6 @@ fun HomeScreen(
         }
       }
     }
-  }
-
-  if (showCreateDialog) {
-    CreateBlankPdfDialog(
-      defaultPrefix = state.preferences.fileNamePrefix,
-      onDismiss = { showCreateDialog = false },
-      onCreate = { title, pages, size, landscape ->
-        showCreateDialog = false
-        viewModel.createBlankPdf(title, pages, size, landscape) { newId ->
-          onOpenDocument(newId, 0)
-        }
-      },
-    )
   }
 
   actionDoc?.let { doc ->

@@ -3,15 +3,12 @@ package com.example.di
 import android.content.Context
 import androidx.room.Room
 import androidx.work.WorkManager
-import com.example.data.ai.AiRepository
-import com.example.data.ai.PlaceholderAiRepository
 import com.example.data.local.BookmarkDao
 import com.example.data.local.FolioDatabase
 import com.example.data.local.PdfDocumentDao
 import com.example.data.local.RecentToolDao
 import com.example.data.local.SavedFolderDao
 import com.example.data.local.SignatureDao
-import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -43,12 +40,4 @@ object DatabaseModule {
   @Singleton
   fun provideWorkManager(@ApplicationContext context: Context): WorkManager =
     WorkManager.getInstance(context)
-}
-
-@Module
-@InstallIn(SingletonComponent::class)
-abstract class AiModule {
-  @Binds
-  @Singleton
-  abstract fun bindAiRepository(impl: PlaceholderAiRepository): AiRepository
 }

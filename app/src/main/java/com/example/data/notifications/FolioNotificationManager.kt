@@ -21,7 +21,6 @@ enum class FolioNotificationCategory {
   PROCESSING_FAILED,
   OCR_COMPLETED,
   CONVERSION_COMPLETED,
-  AI_COMPLETED,
   BACKGROUND_PROGRESS,
   STORAGE_WARNING,
 }
@@ -33,7 +32,6 @@ class FolioNotificationManager @Inject constructor(
 ) {
   companion object {
     const val CHANNEL_PROCESSING = "folio_processing"
-    const val CHANNEL_AI = "folio_ai"
     const val CHANNEL_STORAGE = "folio_storage"
   }
 
@@ -47,13 +45,6 @@ class FolioNotificationManager @Inject constructor(
           NotificationManager.IMPORTANCE_DEFAULT,
         ).apply { description = "Compression, OCR, conversion, and batch PDF task alerts" }
 
-      val ai =
-        NotificationChannel(
-          CHANNEL_AI,
-          "AI Assistant Tasks",
-          NotificationManager.IMPORTANCE_LOW,
-        ).apply { description = "Notifications when AI document summaries finish" }
-
       val storage =
         NotificationChannel(
           CHANNEL_STORAGE,
@@ -61,7 +52,7 @@ class FolioNotificationManager @Inject constructor(
           NotificationManager.IMPORTANCE_DEFAULT,
         ).apply { description = "Low storage and cache limit alerts" }
 
-      manager.createNotificationChannels(listOf(processing, ai, storage))
+      manager.createNotificationChannels(listOf(processing, storage))
     }
   }
 
@@ -86,7 +77,6 @@ class FolioNotificationManager @Inject constructor(
         FolioNotificationCategory.PROCESSING_FAILED -> prefs.notifyProcessingFailed
         FolioNotificationCategory.OCR_COMPLETED -> prefs.notifyOcrCompleted
         FolioNotificationCategory.CONVERSION_COMPLETED -> prefs.notifyConversionCompleted
-        FolioNotificationCategory.AI_COMPLETED -> prefs.notifyAiCompleted
         FolioNotificationCategory.BACKGROUND_PROGRESS -> prefs.notifyBackgroundProgress
         FolioNotificationCategory.STORAGE_WARNING -> prefs.notifyStorageWarnings
       }
@@ -95,7 +85,6 @@ class FolioNotificationManager @Inject constructor(
     ensureChannels()
     val channelId =
       when (category) {
-        FolioNotificationCategory.AI_COMPLETED -> CHANNEL_AI
         FolioNotificationCategory.STORAGE_WARNING -> CHANNEL_STORAGE
         else -> CHANNEL_PROCESSING
       }

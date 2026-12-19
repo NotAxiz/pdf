@@ -1,9 +1,12 @@
 package com.example.ui.screens.files
 
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.Constraints
@@ -36,6 +39,21 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class FilesSourceTab {
+  WORKSPACE,
+  DEVICE_PDFS,
+}
+
+data class DevicePdfEntry(
+  val uri: Uri,
+  val title: String,
+  val displayName: String,
+  val folderName: String,
+  val sizeBytes: Long,
+  val modifiedAtMs: Long,
+  val relativePath: String,
+)
+
 data class ExternalSafEntry(
   val uri: Uri,
   val name: String,
@@ -44,9 +62,15 @@ data class ExternalSafEntry(
 )
 
 data class FilesUiState(
+  val sourceTab: FilesSourceTab = FilesSourceTab.WORKSPACE,
   val documents: List<PdfDocumentItem> = emptyList(),
   val folders: List<String> = listOf("All", "Workspace", "Work", "Study", "Scans", "Exports"),
   val selectedFolder: String = "All",
+  val devicePdfs: List<DevicePdfEntry> = emptyList(),
+  val devicePdfCount: Int = 0,
+  val deviceFolders: List<String> = listOf("All"),
+  val selectedDeviceFolder: String = "All",
+  val isLoadingDevicePdfs: Boolean = false,
   val savedSafFolders: List<SavedFolderItem> = emptyList(),
   val activeSafFolder: SavedFolderItem? = null,
   val safEntries: List<ExternalSafEntry> = emptyList(),
@@ -72,7 +96,11 @@ class FilesViewModel @Inject constructor(
   private val workManager: WorkManager,
 ) : ViewModel() {
 
+  private val sourceTab = MutableStateFlow(FilesSourceTab.WORKSPACE)
   private val selectedFolder = MutableStateFlow("All")
+  private val selectedDeviceFolder = MutableStateFlow("All")
+  private val allDevicePdfs = MutableStateFlow<List<DevicePdfEntry>>(emptyList())
+  private val isLoadingDevicePdfs = MutableStateFlow(false)
   private val activeSafFolder = MutableStateFlow<SavedFolderItem?>(null)
   private val safEntries = MutableStateFlow<List<ExternalSafEntry>>(emptyList())
   private val searchQuery = MutableStateFlow("")
@@ -84,6 +112,18 @@ class FilesViewModel @Inject constructor(
   private val statusMessage = MutableStateFlow<String?>(null)
   private val refreshSignal = MutableStateFlow(0)
 
+  private data class DevicePdfBundle(
+    val tab: FilesSourceTab,
+    val selectedFolder: String,
+    val allEntries: List<DevicePdfEntry>,
+    val isLoading: Boolean,
+  )
+
+  private val devicePdfBundle =
+    combine(sourceTab, selectedDeviceFolder, allDevicePdfs, isLoadingDevicePdfs) { tab, f, list, loading ->
+      DevicePdfBundle(tab, f, list, loading)
+    }
+
   init {
     viewModelScope.launch {
       val prefs = preferencesRepository.preferences.first()
@@ -91,6 +131,7 @@ class FilesViewModel @Inject constructor(
       sortAscending.value = prefs.defaultSortAscending
       isGridView.value = prefs.defaultFileView == FileViewMode.GRID
     }
+    refreshDevicePdfs()
   }
 
   val uiState: StateFlow<FilesUiState> =
@@ -109,6 +150,7 @@ class FilesViewModel @Inject constructor(
         isBusy,
         statusMessage,
         refreshSignal,
+        devicePdfBundle,
       ) { values ->
         @Suppress("UNCHECKED_CAST") val allDocs = values[0] as List<PdfDocumentItem>
         @Suppress("UNCHECKED_CAST") val safFolders = values[1] as List<SavedFolderItem>
@@ -123,6 +165,7 @@ class FilesViewModel @Inject constructor(
         val prefs = values[10] as AppPreferences
         val busy = values[11] as Boolean
         val msg = values[12] as String?
+        val devBundle = values[14] as DevicePdfBundle
 
         val dynamicFolders =
           (listOf("All", "Workspace", "Work", "Study", "Scans", "Exports") +
@@ -149,11 +192,42 @@ class FilesViewModel @Inject constructor(
               if (asc) sorted else sorted.reversed()
             }
 
+        val devFolderCounts = devBundle.allEntries.groupingBy { it.folderName }.eachCount()
+        val devFolders =
+          listOf("All") + devFolderCounts.entries.sortedByDescending { it.value }.map { it.key }
+        val filteredDevPdfs =
+          devBundle.allEntries
+            .filter { item ->
+              (devBundle.selectedFolder == "All" ||
+                item.folderName.equals(devBundle.selectedFolder, ignoreCase = true)) &&
+                (query.isBlank() ||
+                  item.displayName.contains(query, ignoreCase = true) ||
+                  item.folderName.contains(query, ignoreCase = true) ||
+                  item.relativePath.contains(query, ignoreCase = true))
+            }
+            .let { list ->
+              val sorted =
+                when (sort) {
+                  SortBy.NAME -> list.sortedBy { it.displayName.lowercase() }
+                  SortBy.DATE -> list.sortedBy { it.modifiedAtMs }
+                  SortBy.SIZE -> list.sortedBy { it.sizeBytes }
+                  SortBy.TYPE -> list.sortedBy { it.folderName.lowercase() }
+                }
+              if (asc) sorted else sorted.reversed()
+            }
+
         val usage = repository.getStorageUsage(allDocs.size)
         FilesUiState(
+          sourceTab = devBundle.tab,
           documents = filtered,
           folders = dynamicFolders,
           selectedFolder = folder,
+          devicePdfs = filteredDevPdfs,
+          devicePdfCount = devBundle.allEntries.size,
+          deviceFolders = devFolders,
+          selectedDeviceFolder =
+            if (devBundle.selectedFolder in devFolders) devBundle.selectedFolder else "All",
+          isLoadingDevicePdfs = devBundle.isLoading,
           savedSafFolders = safFolders,
           activeSafFolder = currentSaf,
           safEntries = entries,
@@ -177,6 +251,109 @@ class FilesViewModel @Inject constructor(
   fun onSearchChange(q: String) {
     searchQuery.value = q
   }
+
+  fun selectSourceTab(tab: FilesSourceTab) {
+    sourceTab.value = tab
+    selectedIds.value = emptySet()
+    if (tab == FilesSourceTab.DEVICE_PDFS && allDevicePdfs.value.isEmpty()) {
+      refreshDevicePdfs()
+    }
+  }
+
+  fun selectDeviceFolder(folder: String) {
+    selectedDeviceFolder.value = folder
+  }
+
+  fun refreshDevicePdfs() {
+    viewModelScope.launch {
+      isLoadingDevicePdfs.value = true
+      val mediaPdfs = queryDevicePdfs()
+      val safFolders = repository.observeSavedFolders().first()
+      val safPdfs = mutableListOf<DevicePdfEntry>()
+      safFolders.forEach { folder ->
+        val entries = querySafFolder(Uri.parse(folder.uriString))
+        entries
+          .filter { it.mimeType.contains("pdf", true) || it.name.endsWith(".pdf", true) }
+          .forEach { e ->
+            safPdfs.add(
+              DevicePdfEntry(
+                uri = e.uri,
+                title = e.name.substringBeforeLast('.'),
+                displayName = e.name,
+                folderName = folder.displayName,
+                sizeBytes = e.sizeBytes,
+                modifiedAtMs = 0L,
+                relativePath = folder.displayName,
+              )
+            )
+          }
+      }
+      val seenNames = mediaPdfs.map { "${it.folderName}/${it.displayName}".lowercase() }.toMutableSet()
+      val merged = mediaPdfs.toMutableList()
+      safPdfs.forEach { sp ->
+        val key = "${sp.folderName}/${sp.displayName}".lowercase()
+        if (seenNames.add(key)) merged.add(sp)
+      }
+      allDevicePdfs.value = merged
+      isLoadingDevicePdfs.value = false
+    }
+  }
+
+  private suspend fun queryDevicePdfs(): List<DevicePdfEntry> =
+    withContext(Dispatchers.IO) {
+      val results = mutableListOf<DevicePdfEntry>()
+      val uri = MediaStore.Files.getContentUri("external")
+      val pathColName =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.MediaColumns.RELATIVE_PATH
+        else MediaStore.MediaColumns.DATA
+      val projection =
+        arrayOf(
+          MediaStore.Files.FileColumns._ID,
+          MediaStore.Files.FileColumns.DISPLAY_NAME,
+          MediaStore.Files.FileColumns.SIZE,
+          MediaStore.Files.FileColumns.DATE_MODIFIED,
+          pathColName,
+        )
+      val selection =
+        "${MediaStore.Files.FileColumns.MIME_TYPE} = ? OR LOWER(${MediaStore.Files.FileColumns.DISPLAY_NAME}) LIKE ?"
+      val selectionArgs = arrayOf("application/pdf", "%.pdf")
+      val sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+
+      runCatching {
+        context.contentResolver.query(uri, projection, selection, selectionArgs, sortOrder)?.use { c ->
+          val idIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+          val nameIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+          val sizeIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+          val dateIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
+          val pathIdx = c.getColumnIndex(pathColName)
+          while (c.moveToNext()) {
+            val id = c.getLong(idIdx)
+            val displayName = c.getString(nameIdx) ?: continue
+            val size = c.getLong(sizeIdx).coerceAtLeast(0L)
+            val modifiedSec = c.getLong(dateIdx).coerceAtLeast(0L)
+            val rawPath = if (pathIdx >= 0) c.getString(pathIdx).orEmpty() else ""
+            val cleanFolder =
+              rawPath
+                .trimEnd('/')
+                .substringAfterLast('/')
+                .ifBlank { "Device" }
+            val fileUri = ContentUris.withAppendedId(uri, id)
+            results.add(
+              DevicePdfEntry(
+                uri = fileUri,
+                title = displayName.substringBeforeLast('.'),
+                displayName = displayName,
+                folderName = cleanFolder,
+                sizeBytes = size,
+                modifiedAtMs = modifiedSec * 1000L,
+                relativePath = rawPath.ifBlank { cleanFolder },
+              )
+            )
+          }
+        }
+      }
+      results
+    }
 
   fun selectFolder(folder: String) {
     activeSafFolder.value = null
@@ -227,6 +404,7 @@ class FilesViewModel @Inject constructor(
           ?: "Selected Folder"
       repository.addSavedFolder(treeUri, name)
       openSafFolder(SavedFolderItem(treeUri.toString(), name, System.currentTimeMillis()))
+      refreshDevicePdfs()
     }
   }
 

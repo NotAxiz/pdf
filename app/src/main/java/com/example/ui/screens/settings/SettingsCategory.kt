@@ -2,7 +2,6 @@ package com.example.ui.screens.settings
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessibilityNew
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
@@ -14,7 +13,6 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.rounded.AccessibilityNew
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChromeReaderMode
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
@@ -35,88 +33,81 @@ enum class SettingsCategory(
   val sectionGroup: String,
 ) {
   APPEARANCE(
-    title = "Appearance & Personalization",
-    subtitle = "Themes, AMOLED black, custom palettes, shapes & live UI preview",
+    title = "Appearance",
+    subtitle = "Theme, colors, shapes and density",
     roundedIcon = Icons.Rounded.Palette,
     outlinedIcon = Icons.Outlined.Palette,
-    sectionGroup = "Visuals & Controls",
+    sectionGroup = "Personalize",
+  ),
+  TOOLBAR_CONTROLS(
+    title = "Toolbar",
+    subtitle = "Buttons, order and quick tools",
+    roundedIcon = Icons.Rounded.ViewCarousel,
+    outlinedIcon = Icons.Outlined.ViewCarousel,
+    sectionGroup = "Personalize",
   ),
   PDF_READER(
-    title = "PDF Reader",
-    subtitle = "Zoom, page layout, scrolling, spacing & live page preview",
+    title = "Reader",
+    subtitle = "Zoom, layout, scrolling and spacing",
     roundedIcon = Icons.Rounded.MenuBook,
     outlinedIcon = Icons.Outlined.MenuBook,
     sectionGroup = "Reading",
   ),
   READING_EXPERIENCE(
-    title = "Reading Experience",
-    subtitle = "Paper modes, custom page tints, brightness, awake lock & resume",
+    title = "Display & Comfort",
+    subtitle = "Paper tint, brightness and screen awake",
     roundedIcon = Icons.Rounded.ChromeReaderMode,
     outlinedIcon = Icons.Outlined.ChromeReaderMode,
     sectionGroup = "Reading",
   ),
-  TOOLBAR_CONTROLS(
-    title = "Toolbar & Controls",
-    subtitle = "Drag-and-drop button order, quick tools & toolbar density",
-    roundedIcon = Icons.Rounded.ViewCarousel,
-    outlinedIcon = Icons.Outlined.ViewCarousel,
-    sectionGroup = "Visuals & Controls",
-  ),
   FILE_MANAGEMENT(
-    title = "File Management",
-    subtitle = "Grid/List defaults, columns, sorting, grouping & visibility",
+    title = "Files",
+    subtitle = "View mode, sorting and defaults",
     roundedIcon = Icons.Rounded.FolderOpen,
     outlinedIcon = Icons.Outlined.FolderOpen,
-    sectionGroup = "Workspace & Tools",
+    sectionGroup = "Documents",
   ),
   PDF_PROCESSING(
-    title = "PDF Processing",
-    subtitle = "Compression presets, export formats, page sizes & naming",
+    title = "PDF Defaults",
+    subtitle = "Compression, page size and exports",
     roundedIcon = Icons.Rounded.Tune,
     outlinedIcon = Icons.Outlined.Tune,
-    sectionGroup = "Workspace & Tools",
-  ),
-  AI_ASSISTANT(
-    title = "AI Assistant",
-    subtitle = "Response tone, detail level, page references & history",
-    roundedIcon = Icons.Rounded.AutoAwesome,
-    outlinedIcon = Icons.Outlined.AutoAwesome,
-    sectionGroup = "Workspace & Tools",
+    sectionGroup = "Documents",
   ),
   PRIVACY_SECURITY(
-    title = "Privacy & Security",
-    subtitle = "App PIN lock, biometrics, thumbnail privacy & history cleanup",
+    title = "Privacy & Lock",
+    subtitle = "App PIN, biometrics and history",
     roundedIcon = Icons.Rounded.Lock,
     outlinedIcon = Icons.Outlined.Lock,
-    sectionGroup = "System & Safety",
+    sectionGroup = "System",
   ),
   NOTIFICATIONS(
     title = "Notifications",
-    subtitle = "Alerts for compression, OCR, conversions, AI & low storage",
+    subtitle = "Task completion and storage alerts",
     roundedIcon = Icons.Rounded.Notifications,
     outlinedIcon = Icons.Outlined.Notifications,
-    sectionGroup = "System & Safety",
+    sectionGroup = "System",
   ),
   STORAGE_PERFORMANCE(
-    title = "Storage & Performance",
-    subtitle = "Cache limits, render sharpness, memory & battery controls",
+    title = "Storage",
+    subtitle = "Cache, render quality and memory",
     roundedIcon = Icons.Rounded.Storage,
     outlinedIcon = Icons.Outlined.Storage,
-    sectionGroup = "System & Safety",
+    sectionGroup = "System",
   ),
   ACCESSIBILITY(
     title = "Accessibility",
-    subtitle = "Text scaling, large touch targets, contrast, motion & haptics",
+    subtitle = "Text size, contrast, motion and haptics",
     roundedIcon = Icons.Rounded.AccessibilityNew,
     outlinedIcon = Icons.Outlined.AccessibilityNew,
-    sectionGroup = "Support & Info",
+    sectionGroup = "More",
   ),
   ABOUT(
-    title = "About & App Information",
-    subtitle = "Version details, PDF engines, local privacy & reset options",
+    title = "About",
+    subtitle = "Version, licenses and reset",
     roundedIcon = Icons.Rounded.Info,
     outlinedIcon = Icons.Outlined.Info,
-    sectionGroup = "Support & Info",
+    sectionGroup = "More",
   );
 
   companion object {

@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object ToolsRoute
 
-@Serializable data class AiAssistantRoute(val documentId: Long = -1L, val initialPrompt: String = "")
+@Serializable data object ImageGalleryPdfRoute
 
 @Serializable data object SettingsRoute
 

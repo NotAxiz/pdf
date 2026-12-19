@@ -293,28 +293,27 @@ fun AboutSettingsContent(
     item {
       PreferenceGroup(
         title = meta.appName,
-        subtitle = "Material 3 Expressive PDF Workspace",
+        subtitle = "PDF viewer & editor",
         icon = Icons.Rounded.Info,
       ) {
         InfoMetricRow("Version", "${meta.versionName} (${meta.versionCode})")
         GroupDivider()
-        InfoMetricRow("Application ID", meta.packageName)
+        InfoMetricRow("Package", meta.packageName)
         GroupDivider()
-        InfoMetricRow("SDK Compatibility", "Android ${meta.minSdk} - ${meta.targetSdk}")
+        InfoMetricRow("Android", "API ${meta.minSdk}–${meta.targetSdk}")
         GroupDivider()
-        InfoMetricRow("PDF Engines", "Android PdfRenderer, PdfDocument, PDFBox 2.0, ML Kit")
+        InfoMetricRow("Engines", "PdfRenderer, PDFBox 2.0, ML Kit")
       }
     }
 
     item {
       PreferenceGroup(
-        title = "Data & Privacy Commitment",
-        subtitle = "Transparent on-device storage and processing",
+        title = "Privacy",
         icon = Icons.Rounded.Security,
       ) {
         Text(
           text =
-            "All PDF viewing, editing, signing, OCR text extraction, compression, merging, and encryption run locally on your device inside FolioPDF's private workspace.",
+            "Files stay on your device. Viewing, editing, signing, OCR, compression, and locking all run locally without uploading your documents.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -323,13 +322,12 @@ fun AboutSettingsContent(
 
     item {
       PreferenceGroup(
-        title = "Restore Defaults",
-        subtitle = "Reset appearance, reader, toolbar, file browser, and system settings",
+        title = "Reset",
         icon = Icons.Rounded.RestartAlt,
       ) {
         PreferenceActionRow(
-          title = "Reset all settings to factory defaults",
-          subtitle = "Does not delete any PDF documents, bookmarks, or signatures",
+          title = "Reset all settings",
+          subtitle = "Restores defaults without deleting your PDFs",
           destructive = true,
           onClick = { showResetAllDialog = true },
           testTag = "reset_all_settings_btn",
@@ -439,8 +437,6 @@ fun SettingsCategoryScreen(
         FilesSettingsContent(prefs = prefs, viewModel = viewModel, modifier = contentModifier)
       SettingsCategory.PDF_PROCESSING ->
         PdfProcessingSettingsContent(prefs = prefs, viewModel = viewModel, modifier = contentModifier)
-      SettingsCategory.AI_ASSISTANT ->
-        AiAssistantSettingsContent(prefs = prefs, viewModel = viewModel, modifier = contentModifier)
       SettingsCategory.PRIVACY_SECURITY ->
         PrivacySecuritySettingsContent(
           prefs = prefs,

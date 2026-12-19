@@ -3,9 +3,6 @@ package com.example
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.ai.PlaceholderAiRepository
-import com.example.domain.model.AiActionType
-import com.example.domain.model.AiResponseLength
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -16,7 +13,6 @@ import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.File
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,25 +67,5 @@ class PdfEnginesRobolectricTest {
       tempPdf.delete()
       encryptedPdf.delete()
     }
-  }
-
-  @Test
-  fun `placeholder ai repository returns sample preview with page citations`() = runTest {
-    val repo = PlaceholderAiRepository()
-    assertFalse(repo.isLiveGeminiEnabled)
-    val result =
-      repo.runDocumentAction(
-        docTitle = "Quarterly Report",
-        pagesText = listOf(0 to "Revenue increased by 18 percent in Q3.", 1 to "Operating margin notes."),
-        action = AiActionType.SUMMARIZE_DOC,
-        userPrompt = "",
-        selectedText = null,
-        pageRange = null,
-        language = "English",
-        responseLength = AiResponseLength.BALANCED,
-      )
-    assertTrue(result.isSamplePlaceholder)
-    assertTrue(result.text.contains("Sample Preview"))
-    assertEquals(listOf(1, 2), result.referencedPages)
   }
 }

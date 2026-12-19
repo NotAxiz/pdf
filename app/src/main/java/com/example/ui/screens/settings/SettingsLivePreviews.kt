@@ -94,9 +94,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.domain.model.AiExplanationStyle
-import com.example.domain.model.AiResponseLength
-import com.example.domain.model.AiSummaryDetail
 import com.example.domain.model.AppPreferences
 import com.example.domain.model.ButtonAppearanceStyle
 import com.example.domain.model.CardAppearanceStyle
@@ -766,7 +763,6 @@ fun iconForToolbarAction(action: ReaderToolbarAction, rounded: Boolean = true): 
     ReaderToolbarAction.FULLSCREEN -> Icons.Rounded.Fullscreen
     ReaderToolbarAction.PRINT -> if (rounded) Icons.Rounded.Print else Icons.Outlined.Print
     ReaderToolbarAction.SHARE -> if (rounded) Icons.Rounded.Share else Icons.Outlined.Share
-    ReaderToolbarAction.ASK_AI -> if (rounded) Icons.Rounded.AutoAwesome else Icons.Outlined.AutoAwesome
   }
 }
 
@@ -994,51 +990,6 @@ fun ProcessingLayoutPreviewCard(
           color = MaterialTheme.colorScheme.primary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-fun AiResponseLivePreviewCard(
-  prefs: AppPreferences,
-  modifier: Modifier = Modifier,
-) {
-  val styleTag =
-    when (prefs.aiExplanationStyle) {
-      AiExplanationStyle.PLAIN_LANGUAGE -> "Plain language"
-      AiExplanationStyle.EXECUTIVE -> "Executive takeaway"
-      AiExplanationStyle.ACADEMIC -> "Formal analysis"
-      AiExplanationStyle.STEP_BY_STEP -> "1. Step-by-step"
-    }
-  val bodySample =
-    when (prefs.aiResponseLength) {
-      AiResponseLength.CONCISE ->
-        "$styleTag in ${prefs.aiLanguage}: Renewal deadline is Oct 30 with standard 30-day termination notice."
-      AiResponseLength.BALANCED ->
-        "$styleTag (${prefs.aiSummaryDetail.label}, ${prefs.aiLanguage}): The agreement renews annually unless written notice is provided 30 days ahead. Payment terms are Net-30."
-      AiResponseLength.DETAILED ->
-        "$styleTag (${prefs.aiSummaryDetail.label}, ${prefs.aiLanguage}):\n• Renewal: Automatic annual term with 30-day opt-out.\n• Financials: Net-30 invoicing with 1.5% late fee cap.\n• Scope: Workspace and PDF deliverables remain client-owned."
-    }
-
-  Surface(
-    modifier = modifier.fillMaxWidth().testTag("ai_live_preview"),
-    shape = MaterialTheme.shapes.large,
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
-  ) {
-    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-        Text("Sample AI Output Format", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-      }
-      Text(text = bodySample, style = MaterialTheme.typography.bodySmall)
-      if (prefs.aiIncludePageReferences) {
-        Text(
-          text = "Sources: Page 2 (Renewal), Page 5 (Billing Terms)",
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.primary,
         )
       }
     }

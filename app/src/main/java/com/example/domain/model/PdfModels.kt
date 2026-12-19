@@ -96,7 +96,6 @@ enum class ReaderToolbarAction(val label: String) {
   FULLSCREEN("Full Screen"),
   PRINT("Print"),
   SHARE("Share"),
-  ASK_AI("Ask AI"),
 }
 
 enum class FileViewMode(val label: String) {
@@ -138,25 +137,6 @@ enum class RenderQuality(val label: String, val scaleFactor: Float) {
   BALANCED("Balanced (Fast)", 1.35f),
   HIGH("High (Sharp)", 1.85f),
   ULTRA("Ultra (Print DPI)", 2.5f),
-}
-
-enum class AiResponseLength(val label: String) {
-  CONCISE("Concise"),
-  BALANCED("Balanced"),
-  DETAILED("Detailed"),
-}
-
-enum class AiSummaryDetail(val label: String) {
-  KEY_BULLETS("Key Bullets"),
-  SECTION_OVERVIEW("Section Overview"),
-  COMPREHENSIVE("Comprehensive"),
-}
-
-enum class AiExplanationStyle(val label: String) {
-  PLAIN_LANGUAGE("Plain Language"),
-  EXECUTIVE("Executive Brief"),
-  ACADEMIC("Academic"),
-  STEP_BY_STEP("Step-by-Step"),
 }
 
 enum class SortBy(val label: String) {
@@ -385,7 +365,6 @@ data class AppPreferences(
   val compactToolbar: Boolean = false,
   val quickActionMenuItems: Set<ReaderToolbarAction> =
     setOf(
-      ReaderToolbarAction.ASK_AI,
       ReaderToolbarAction.ROTATE,
       ReaderToolbarAction.PRINT,
       ReaderToolbarAction.SHARE,
@@ -422,32 +401,18 @@ data class AppPreferences(
   val autoOpenProcessedPdf: Boolean = false,
   val confirmBeforeOverwrite: Boolean = true,
 
-  // 6. AI Assistant
-  val aiEnabled: Boolean = true,
-  val aiLanguage: String = "English",
-  val aiResponseLength: AiResponseLength = AiResponseLength.BALANCED,
-  val aiSummaryDetail: AiSummaryDetail = AiSummaryDetail.SECTION_OVERVIEW,
-  val aiExplanationStyle: AiExplanationStyle = AiExplanationStyle.PLAIN_LANGUAGE,
-  val aiIncludeDocumentContext: Boolean = true,
-  val aiIncludePageReferences: Boolean = true,
-  val aiAutoDetectLanguage: Boolean = false,
-  val requireUploadConsent: Boolean = true,
-  val aiHistoryClearedAt: Long = 0L,
-
-  // 7. Privacy & Security
+  // 6. Privacy & Security
   val appLockEnabled: Boolean = false,
   val biometricUnlockEnabled: Boolean = false,
   val appPinHash: String? = null,
   val autoLockTimeoutSec: Int = 60,
   val hideSensitiveThumbnails: Boolean = false,
-  val secureExternalOpenPrompt: Boolean = true,
 
-  // 8. Notifications
+  // 7. Notifications
   val notifyProcessingCompleted: Boolean = true,
   val notifyProcessingFailed: Boolean = true,
   val notifyOcrCompleted: Boolean = true,
   val notifyConversionCompleted: Boolean = true,
-  val notifyAiCompleted: Boolean = false,
   val notifyBackgroundProgress: Boolean = true,
   val notifyStorageWarnings: Boolean = true,
 
