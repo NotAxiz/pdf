@@ -100,7 +100,7 @@ fun DocumentGridCard(
             onLongClick()
           },
         ),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(18.dp),
     colors =
       CardDefaults.cardColors(
         containerColor =
@@ -108,12 +108,8 @@ fun DocumentGridCard(
           else MaterialTheme.colorScheme.surfaceContainerLow
       ),
     border =
-      BorderStroke(
-        width = if (isSelected) 2.dp else 1.dp,
-        color =
-          if (isSelected) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-      ),
+      if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+      else null,
   ) {
     Column(modifier = Modifier.padding(12.dp)) {
       Box(
@@ -289,17 +285,13 @@ fun DocumentListRow(
             onLongClick()
           },
         ),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(20.dp),
     color =
       if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
       else MaterialTheme.colorScheme.surfaceContainerLow,
     border =
-      BorderStroke(
-        width = if (isSelected) 1.5.dp else 1.dp,
-        color =
-          if (isSelected) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
-      ),
+      if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+      else null,
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -428,9 +420,8 @@ fun StorageUsageBar(
 
   Surface(
     modifier = modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(22.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
   ) {
     Column(modifier = Modifier.padding(14.dp)) {
       Row(

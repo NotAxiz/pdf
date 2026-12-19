@@ -418,91 +418,9 @@ private fun FolioAppShell(
 
     Scaffold(
       contentWindowInsets = WindowInsets.safeDrawing,
-      bottomBar = {
-        if (showTopLevelChrome && !useNavRail) {
-          if (prefs.navBarStyle == NavBarStyle.FLOATING) {
-            Box(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-              contentAlignment = Alignment.Center,
-            ) {
-              Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 4.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                  horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                  topLevelDestinations.forEach { dest ->
-                    val selected = isRouteSelected(dest.route, currentDestination)
-                    Surface(
-                      onClick = { navigateTopLevel(dest.route) },
-                      shape = MaterialTheme.shapes.large,
-                      color =
-                        if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else Color.Transparent,
-                      modifier = Modifier.testTag(dest.tag),
-                    ) {
-                      Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                      ) {
-                        Icon(
-                          imageVector =
-                            if (selected && useRoundedIcons) dest.roundedIcon else dest.outlinedIcon,
-                          contentDescription = stringResource(dest.labelRes),
-                          tint =
-                            if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                          modifier = Modifier.size(20.dp),
-                        )
-                        if (selected) {
-                          Text(
-                            text = stringResource(dest.labelRes),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                          )
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          } else {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-              topLevelDestinations.forEach { dest ->
-                val selected = isRouteSelected(dest.route, currentDestination)
-                val showLabel = prefs.navBarStyle == NavBarStyle.LABELED || prefs.improvedIconLabels
-                NavigationBarItem(
-                  selected = selected,
-                  onClick = { navigateTopLevel(dest.route) },
-                  icon = {
-                    Icon(
-                      imageVector =
-                        if (selected && useRoundedIcons) dest.roundedIcon else dest.outlinedIcon,
-                      contentDescription = stringResource(dest.labelRes),
-                    )
-                  },
-                  label =
-                    if (showLabel) {
-                      { Text(stringResource(dest.labelRes), maxLines = 1) }
-                    } else null,
-                  alwaysShowLabel = showLabel,
-                  modifier = Modifier.testTag(dest.tag),
-                )
-              }
-            }
-          }
-        }
-      },
     ) { innerPadding ->
-      Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+      Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        Row(modifier = Modifier.fillMaxSize()) {
         if (showTopLevelChrome && useNavRail) {
           NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
             topLevelDestinations.forEach { dest ->
@@ -635,6 +553,67 @@ private fun FolioAppShell(
 
           composable<SignatureLibraryRoute> {
             SignatureLibraryScreen(onBack = { navController.popBackStack() })
+          }
+        }
+        }
+
+        if (showTopLevelChrome && !useNavRail) {
+          Surface(
+            modifier =
+              Modifier.align(Alignment.BottomCenter)
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+            tonalElevation = 6.dp,
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              topLevelDestinations.forEach { dest ->
+                val selected = isRouteSelected(dest.route, currentDestination)
+                Surface(
+                  onClick = { navigateTopLevel(dest.route) },
+                  shape = CircleShape,
+                  color =
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else Color.Transparent,
+                  modifier = Modifier.testTag(dest.tag),
+                ) {
+                  Row(
+                    modifier =
+                      Modifier.padding(
+                        horizontal = if (selected) 16.dp else 14.dp,
+                        vertical = 11.dp,
+                      ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Icon(
+                      imageVector =
+                        if (selected && useRoundedIcons) dest.roundedIcon else dest.outlinedIcon,
+                      contentDescription = stringResource(dest.labelRes),
+                      tint =
+                        if (selected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.size(20.dp),
+                    )
+                    if (selected) {
+                      Text(
+                        text = stringResource(dest.labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        maxLines = 1,
+                      )
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

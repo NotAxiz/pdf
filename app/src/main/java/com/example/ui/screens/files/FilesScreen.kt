@@ -1,16 +1,23 @@
 package com.example.ui.screens.files
 
+import android.Manifest
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -58,8 +66,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -69,7 +75,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,11 +87,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.FileGroupBy
 import com.example.domain.model.FolderDisplayStyle
@@ -148,6 +162,42 @@ fun FilesScreen(
       }
     }
 
+  val legacyStorageLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+      viewModel.checkPermissionAndSync()
+    }
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        viewModel.checkPermissionAndSync()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  val requestAllFilesAccess: () -> Unit = {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      val opened =
+        runCatching {
+          context.startActivity(
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+              data = Uri.parse("package:${context.packageName}")
+            }
+          )
+        }.isSuccess
+      if (!opened) {
+        runCatching {
+          context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+      }
+    } else {
+      legacyStorageLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+  }
+
   LaunchedEffect(state.statusMessage) {
     state.statusMessage?.let { msg ->
       snackbarHostState.showSnackbar(msg)
@@ -157,6 +207,8 @@ fun FilesScreen(
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    containerColor = MaterialTheme.colorScheme.background,
     snackbarHost = { SnackbarHost(snackbarHostState) },
     floatingActionButton = {
       if (!isSelectionMode && state.sourceTab == FilesSourceTab.WORKSPACE) {
@@ -172,7 +224,8 @@ fun FilesScreen(
               )
             )
           },
-          modifier = Modifier.testTag("files_import_fab"),
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier.padding(bottom = 78.dp).testTag("files_import_fab"),
         ) {
           Icon(Icons.Rounded.Add, contentDescription = "Import file")
         }
@@ -234,12 +287,16 @@ fun FilesScreen(
         }
       } else {
         Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+          modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 16.dp, bottom = 8.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Column {
-            Text("Files", style = MaterialTheme.typography.headlineMedium)
+            Text(
+              text = "Files",
+              style = MaterialTheme.typography.headlineLarge,
+              fontWeight = FontWeight.Bold,
+            )
             Text(
               text =
                 if (state.sourceTab == FilesSourceTab.DEVICE_PDFS) {
@@ -305,7 +362,7 @@ fun FilesScreen(
 
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         // Segmented switch: Workspace vs All Device PDFs
@@ -339,17 +396,23 @@ fun FilesScreen(
 
         // Search box
         item {
-          OutlinedTextField(
+          TextField(
             value = state.searchQuery,
             onValueChange = viewModel::onSearchChange,
             modifier = Modifier.fillMaxWidth().testTag("files_search_input"),
             placeholder = {
               Text(
-                if (state.sourceTab == FilesSourceTab.DEVICE_PDFS) "Search PDFs on device"
-                else "Filter files by name or folder"
+                if (state.sourceTab == FilesSourceTab.DEVICE_PDFS) "Search all device PDFs"
+                else "Search files"
               )
             },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            },
             trailingIcon = {
               if (state.searchQuery.isNotEmpty()) {
                 IconButton(onClick = { viewModel.onSearchChange("") }) {
@@ -358,17 +421,114 @@ fun FilesScreen(
               }
             },
             singleLine = true,
-            shape = MaterialTheme.shapes.large,
+            shape = CircleShape,
             colors =
-              OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+              TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
               ),
           )
         }
 
         if (state.sourceTab == FilesSourceTab.DEVICE_PDFS) {
+          // All Files Access prompt card when not granted
+          if (!state.hasAllFilesAccess) {
+            item {
+              Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth().testTag("device_all_files_prompt"),
+              ) {
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                  ) {
+                    Box(
+                      modifier =
+                        Modifier.size(40.dp)
+                          .clip(CircleShape)
+                          .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp),
+                      )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = "Allow all files access",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                      )
+                      Text(
+                        text = "Find every PDF across Downloads, WhatsApp, Documents & more. Scans once and stays cached.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                      )
+                    }
+                  }
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    TextButton(onClick = { folderTreeLauncher.launch(null) }) {
+                      Text(
+                        "Pick folder",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                      )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Button(
+                      onClick = requestAllFilesAccess,
+                      modifier = Modifier.testTag("device_all_files_allow_btn"),
+                    ) {
+                      Text("Allow access")
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          // Quiet cached index status line
+          if (state.lastDeviceScanMs > 0L || state.isLoadingDevicePdfs) {
+            item {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text =
+                    when {
+                      state.isLoadingDevicePdfs -> "Scanning storage..."
+                      state.hasCompletedFullDeviceScan ->
+                        "Cached · ${formatRelativeScanTime(state.lastDeviceScanMs)}"
+                      else ->
+                        "Partial index · ${formatRelativeScanTime(state.lastDeviceScanMs)}"
+                    },
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.isLoadingDevicePdfs) {
+                  CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.8.dp)
+                }
+              }
+            }
+          }
+
           if (state.deviceFolders.size > 1) {
             item {
               LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -452,7 +612,7 @@ fun FilesScreen(
           } else {
             item {
               Surface(
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth().testTag("device_pdfs_list"),
               ) {
@@ -472,46 +632,54 @@ fun FilesScreen(
                         if (dateLabel.isNotBlank()) add(dateLabel)
                       }.joinToString(" · ")
 
-                    Row(
-                      modifier =
-                        Modifier.fillMaxWidth()
-                          .clickable {
-                            viewModel.importFileUri(entry.uri) { docId -> onOpenDocument(docId, 0) }
-                          }
-                          .padding(horizontal = 14.dp, vertical = 12.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                      Icon(
-                        imageVector = Icons.Rounded.PictureAsPdf,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp),
-                      )
-                      Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                          text =
-                            if (state.preferences.showFileExtensions) entry.displayName
-                            else entry.title,
-                          style = MaterialTheme.typography.bodyLarge,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                          text = meta,
-                          style = MaterialTheme.typography.bodySmall,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
+                      Row(
+                        modifier =
+                          Modifier.fillMaxWidth()
+                            .clickable {
+                              viewModel.importFileUri(entry.uri) { docId -> onOpenDocument(docId, 0) }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                      ) {
+                        Box(
+                          modifier =
+                            Modifier.size(40.dp)
+                              .clip(RoundedCornerShape(12.dp))
+                              .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                          contentAlignment = Alignment.Center,
+                        ) {
+                          Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                          )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text(
+                            text =
+                              if (state.preferences.showFileExtensions) entry.displayName
+                              else entry.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                          Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                      }
+                      if (idx < state.devicePdfs.lastIndex) {
+                        HorizontalDivider(
+                          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                          modifier = Modifier.padding(start = 66.dp, end = 14.dp),
                         )
                       }
-                    }
-                    if (idx < state.devicePdfs.lastIndex) {
-                      HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                        modifier = Modifier.padding(start = 52.dp, end = 14.dp),
-                      )
-                    }
                   }
                 }
               }
@@ -915,5 +1083,16 @@ fun FilesScreen(
         showBatchDeleteConfirm = false
       },
     )
+  }
+}
+
+private fun formatRelativeScanTime(scanMs: Long): String {
+  if (scanMs <= 0L) return "Not scanned yet"
+  val diffMin = ((System.currentTimeMillis() - scanMs) / 60_000L).coerceAtLeast(0L)
+  return when {
+    diffMin < 1L -> "Updated just now"
+    diffMin < 60L -> "Updated ${diffMin}m ago"
+    diffMin < 1_440L -> "Updated ${diffMin / 60L}h ago"
+    else -> "Updated ${diffMin / 1_440L}d ago"
   }
 }

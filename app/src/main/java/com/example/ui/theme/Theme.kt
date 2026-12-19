@@ -42,19 +42,19 @@ val ExpressiveShapes =
   )
 
 enum class ThemeMode(val label: String) {
-  SYSTEM("Follow System"),
+  SYSTEM("System"),
   LIGHT("Light"),
   DARK("Dark"),
-  AMOLED("AMOLED Black"),
+  AMOLED("AMOLED"),
 }
 
 @Immutable
 data class AppAppearanceTokens(
-  val cornerRadiusDp: Int = 18,
+  val cornerRadiusDp: Int = 20,
   val componentShapeStyle: ComponentShapeStyle = ComponentShapeStyle.ROUNDED,
   val cardStyle: CardAppearanceStyle = CardAppearanceStyle.FILLED,
   val buttonStyle: ButtonAppearanceStyle = ButtonAppearanceStyle.FILLED,
-  val navBarStyle: NavBarStyle = NavBarStyle.LABELED,
+  val navBarStyle: NavBarStyle = NavBarStyle.FLOATING,
   val toolbarStyle: ToolbarAppearanceStyle = ToolbarAppearanceStyle.SURFACE,
   val iconStyle: IconPackStyle = IconPackStyle.ROUNDED,
   val uiDensity: UiDensity = UiDensity.COMFORTABLE,
@@ -142,7 +142,7 @@ fun FolioPdfTheme(
 @Composable
 fun FolioPdfTheme(
   themeMode: ThemeMode = ThemeMode.SYSTEM,
-  dynamicColor: Boolean = false,
+  dynamicColor: Boolean = true,
   accentPreset: AccentPreset = AccentPreset.SLATE_NAVY,
   content: @Composable () -> Unit,
 ) {
@@ -188,6 +188,20 @@ private fun buildColorScheme(
   val resolvedOnContainer =
     if (resolvedContainer.luminance() > 0.5f) Color(0xFF101316) else Color(0xFFF2F4F8)
 
+  val resolvedSecondaryDark = lerp(resolvedPrimary, Color(0xFFC5CDD6), 0.42f)
+  val resolvedSecondaryContainerDark = lerp(resolvedPrimary, Color(0xFF1A1E24), 0.68f)
+  val resolvedOnSecondaryContainerDark = lerp(resolvedPrimary, Color.White, 0.78f)
+  val resolvedTertiaryDark = lerp(resolvedPrimary, Color(0xFF9FB4C4), 0.50f)
+  val resolvedTertiaryContainerDark = lerp(resolvedPrimary, Color(0xFF1B2127), 0.65f)
+  val resolvedOnTertiaryContainerDark = lerp(resolvedPrimary, Color.White, 0.80f)
+
+  val resolvedSecondaryLight = lerp(resolvedPrimary, Color(0xFF4A5560), 0.45f)
+  val resolvedSecondaryContainerLight = lerp(resolvedPrimary, Color(0xFFEDF0F4), 0.76f)
+  val resolvedOnSecondaryContainerLight = lerp(resolvedPrimary, Color(0xFF111417), 0.55f)
+  val resolvedTertiaryLight = lerp(resolvedPrimary, Color(0xFF566872), 0.48f)
+  val resolvedTertiaryContainerLight = lerp(resolvedPrimary, Color(0xFFF1F4F7), 0.74f)
+  val resolvedOnTertiaryContainerLight = lerp(resolvedPrimary, Color(0xFF111417), 0.55f)
+
   val baseScheme =
     when {
       preferences.dynamicColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -196,9 +210,12 @@ private fun buildColorScheme(
           dyn.copy(
             background = Color.Black,
             surface = Color(0xFF050507),
-            surfaceContainerLow = Color(0xFF0B0C0E),
-            surfaceContainer = Color(0xFF111317),
-            surfaceContainerHigh = Color(0xFF181B20),
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF0B0C0F),
+            surfaceContainer = Color(0xFF121418),
+            surfaceContainerHigh = Color(0xFF1A1D22),
+            surfaceContainerHighest = Color(0xFF23272E),
+            outlineVariant = Color(0xFF2D323A),
           )
         } else dyn
       }
@@ -208,24 +225,27 @@ private fun buildColorScheme(
           onPrimary = resolvedOnPrimary,
           primaryContainer = resolvedContainer,
           onPrimaryContainer = resolvedOnContainer,
-          secondary = TerracottaSecondaryDark,
-          onSecondary = TerracottaOnSecondaryDark,
-          secondaryContainer = TerracottaContainerDark,
-          onSecondaryContainer = TerracottaOnContainerDark,
-          tertiary = SageTertiaryDark,
-          onTertiary = SageOnTertiaryDark,
-          tertiaryContainer = SageContainerDark,
-          onTertiaryContainer = SageOnContainerDark,
+          secondary = resolvedSecondaryDark,
+          onSecondary = if (resolvedSecondaryDark.luminance() > 0.45f) Color(0xFF12161B) else Color.White,
+          secondaryContainer = resolvedSecondaryContainerDark,
+          onSecondaryContainer = resolvedOnSecondaryContainerDark,
+          tertiary = resolvedTertiaryDark,
+          onTertiary = if (resolvedTertiaryDark.luminance() > 0.45f) Color(0xFF12161B) else Color.White,
+          tertiaryContainer = resolvedTertiaryContainerDark,
+          onTertiaryContainer = resolvedOnTertiaryContainerDark,
           background = if (amoledBlack) Color.Black else InkBackgroundDark,
           onBackground = PaperOnBackgroundDark,
           surface = if (amoledBlack) Color(0xFF050608) else InkSurfaceDark,
           onSurface = PaperOnBackgroundDark,
           surfaceVariant = if (amoledBlack) Color(0xFF14161A) else InkSurfaceVariantDark,
           onSurfaceVariant = PaperSecondaryDark,
-          surfaceContainerLow = if (amoledBlack) Color(0xFF0A0B0E) else ColorTokens.surfaceLowDark,
-          surfaceContainer = if (amoledBlack) Color(0xFF111317) else ColorTokens.surfaceMidDark,
-          surfaceContainerHigh = if (amoledBlack) Color(0xFF191C22) else ColorTokens.surfaceHighDark,
-          outline = if (amoledBlack) Color(0xFF424954) else OutlineDark,
+          surfaceContainerLowest = if (amoledBlack) Color.Black else Color(0xFF0F0D0B),
+          surfaceContainerLow = if (amoledBlack) Color(0xFF0D0C0A) else ColorTokens.surfaceLowDark,
+          surfaceContainer = if (amoledBlack) Color(0xFF151311) else ColorTokens.surfaceMidDark,
+          surfaceContainerHigh = if (amoledBlack) Color(0xFF1F1C19) else ColorTokens.surfaceHighDark,
+          surfaceContainerHighest = if (amoledBlack) Color(0xFF2A2622) else Color(0xFF332E28),
+          outline = if (amoledBlack) Color(0xFF474139) else OutlineDark,
+          outlineVariant = if (amoledBlack) Color(0xFF2A2621) else Color(0xFF2F2A24),
         )
       else ->
         lightColorScheme(
@@ -233,24 +253,27 @@ private fun buildColorScheme(
           onPrimary = resolvedOnPrimary,
           primaryContainer = resolvedContainer,
           onPrimaryContainer = resolvedOnContainer,
-          secondary = TerracottaSecondary,
-          onSecondary = TerracottaOnSecondary,
-          secondaryContainer = TerracottaContainer,
-          onSecondaryContainer = TerracottaOnContainer,
-          tertiary = SageTertiary,
-          onTertiary = SageOnTertiary,
-          tertiaryContainer = SageContainer,
-          onTertiaryContainer = SageOnContainer,
+          secondary = resolvedSecondaryLight,
+          onSecondary = Color.White,
+          secondaryContainer = resolvedSecondaryContainerLight,
+          onSecondaryContainer = resolvedOnSecondaryContainerLight,
+          tertiary = resolvedTertiaryLight,
+          onTertiary = Color.White,
+          tertiaryContainer = resolvedTertiaryContainerLight,
+          onTertiaryContainer = resolvedOnTertiaryContainerLight,
           background = PaperBackgroundLight,
           onBackground = InkOnBackgroundLight,
           surface = PaperSurfaceLight,
           onSurface = InkOnBackgroundLight,
           surfaceVariant = PaperSurfaceVariantLight,
           onSurfaceVariant = InkSecondaryLight,
+          surfaceContainerLowest = Color.White,
           surfaceContainerLow = ColorTokens.surfaceLowLight,
           surfaceContainer = ColorTokens.surfaceMidLight,
           surfaceContainerHigh = ColorTokens.surfaceHighLight,
+          surfaceContainerHighest = Color(0xFFE0DDD5),
           outline = OutlineLight,
+          outlineVariant = Color(0xFFDCD8CE),
         )
     }
 
@@ -339,10 +362,10 @@ private fun buildShapes(radiusDp: Int, style: ComponentShapeStyle): Shapes {
 }
 
 private object ColorTokens {
-  val surfaceLowLight = Color(0xFFF4F2EC)
-  val surfaceMidLight = Color(0xFFEEECE5)
-  val surfaceHighLight = Color(0xFFE7E4DC)
-  val surfaceLowDark = Color(0xFF15191D)
-  val surfaceMidDark = Color(0xFF1C2127)
-  val surfaceHighDark = Color(0xFF232930)
+  val surfaceLowLight = Color(0xFFF3F0EA)
+  val surfaceMidLight = Color(0xFFECE8E0)
+  val surfaceHighLight = Color(0xFFE4DFD5)
+  val surfaceLowDark = Color(0xFF201D19)
+  val surfaceMidDark = Color(0xFF26221D)
+  val surfaceHighDark = Color(0xFF2F2A24)
 }

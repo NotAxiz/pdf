@@ -1,11 +1,7 @@
 package com.example.ui.screens.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,15 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.MenuOpen
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.ViewCarousel
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,15 +35,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.domain.model.AppPreferences
-import com.example.domain.model.IconPackStyle
-import com.example.domain.model.PdfToolId
-import com.example.domain.model.ReaderToolbarAction
 import com.example.domain.model.ToolbarLabelMode
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToolbarSettingsContent(
   prefs: AppPreferences,
@@ -62,32 +52,31 @@ fun ToolbarSettingsContent(
   val actions = prefs.toolbarActionOrder
   var draggingIndex by remember { mutableIntStateOf(-1) }
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
-  val itemHeightPx = with(LocalDensity.current) { 64.dp.toPx() }
+  val itemHeightPx = with(LocalDensity.current) { 62.dp.toPx() }
+  val visibleCount = actions.count { it !in prefs.hiddenToolbarActions }
 
   LazyColumn(
     modifier = modifier.fillMaxSize().testTag("toolbar_settings_list"),
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item { ToolbarLivePreviewCard(prefs = prefs) }
-
     item {
-      PreferenceGroup(
-        title = "Bottom Toolbar Layout",
-        subtitle = "Customize button presentation and toolbar footprint",
-        icon = Icons.Rounded.Tune,
-      ) {
-        PreferenceChipGroup(
-          title = "Button label mode",
+      PreferenceGroup(title = "Style") {
+        PreferenceSegmentedRow(
+          title = "Button labels",
           options = ToolbarLabelMode.entries,
           selected = prefs.toolbarLabelMode,
-          labelFor = { it.label },
+          labelFor = {
+            when (it) {
+              ToolbarLabelMode.ICON_AND_LABEL -> "Icons + text"
+              ToolbarLabelMode.ICON_ONLY -> "Icons only"
+            }
+          },
           onSelect = viewModel::setToolbarLabelMode,
         )
         GroupDivider()
         PreferenceSwitchRow(
-          title = "Compact toolbar mode",
-          subtitle = "Tighter vertical padding and icon spacing in the reader",
+          title = "Compact height",
           checked = prefs.compactToolbar,
           onCheckedChange = viewModel::setCompactToolbar,
         )
@@ -95,15 +84,24 @@ fun ToolbarSettingsContent(
     }
 
     item {
-      PreferenceGroup(
-        title = "Toolbar Actions Order",
-        subtitle = "Long-press & drag handle or tap arrows to reorder; toggle to show/hide",
-        icon = Icons.Rounded.ViewCarousel,
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "Visible: ${actions.size - prefs.hiddenToolbarActions.size} of ${actions.size}",
+          text = "BUTTONS ORDER",
+          style =
+            MaterialTheme.typography.labelMedium.copy(
+              letterSpacing = 0.9.sp,
+              fontWeight = FontWeight.SemiBold,
+            ),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text = "$visibleCount of ${actions.size} shown",
           style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.primary,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     }
@@ -126,9 +124,7 @@ fun ToolbarSettingsContent(
                 onDragStart = {
                   draggingIndex = index
                   dragOffsetY = 0f
-                  if (prefs.hapticFeedbackEnabled) {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                  }
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 },
                 onDragEnd = {
                   draggingIndex = -1
@@ -153,44 +149,37 @@ fun ToolbarSettingsContent(
                 },
               )
             },
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(20.dp),
         color =
-          if (isDragging) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+          if (isDragging) MaterialTheme.colorScheme.primaryContainer
           else MaterialTheme.colorScheme.surfaceContainerLow,
-        border =
-          BorderStroke(
-            width = if (isDragging) 1.5.dp else 1.dp,
-            color =
-              if (isDragging) MaterialTheme.colorScheme.primary
-              else MaterialTheme.colorScheme.outline.copy(alpha = 0.16f),
-          ),
       ) {
         Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Icon(
             imageVector = Icons.Rounded.DragHandle,
             contentDescription = "Drag to reorder ${action.label}",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            modifier = Modifier.size(20.dp),
           )
           Icon(
-            imageVector = iconForToolbarAction(action, prefs.iconStyle == IconPackStyle.ROUNDED),
+            imageVector = iconForToolbarAction(action, true),
             contentDescription = null,
             tint =
-              if (visible) MaterialTheme.colorScheme.primary
-              else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+              if (visible) MaterialTheme.colorScheme.onSurface
+              else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
             modifier = Modifier.size(20.dp),
           )
           Text(
             text = action.label,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
             color =
               if (visible) MaterialTheme.colorScheme.onSurface
-              else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+              else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
           )
           IconButton(
             onClick = { viewModel.moveToolbarAction(index, (index - 1).coerceAtLeast(0)) },
@@ -218,49 +207,6 @@ fun ToolbarSettingsContent(
             checked = visible,
             onCheckedChange = { viewModel.toggleToolbarActionVisibility(action) },
           )
-        }
-      }
-    }
-
-    item {
-      PreferenceGroup(
-        title = "Frequently Used Quick Tools",
-        subtitle = "Choose which tools appear in the Home screen Quick Actions strip",
-        icon = Icons.Rounded.Build,
-      ) {
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          PdfToolId.entries.take(14).forEach { tool ->
-            val selected = tool in prefs.quickAccessTools
-            FilterChip(
-              selected = selected,
-              onClick = { viewModel.toggleQuickAccessTool(tool) },
-              label = { Text(tool.title) },
-            )
-          }
-        }
-      }
-    }
-
-    item {
-      PreferenceGroup(
-        title = "Quick Action Overflow Menu",
-        subtitle = "Pin secondary shortcuts inside the reader overflow menu",
-        icon = Icons.Rounded.MenuOpen,
-      ) {
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          ReaderToolbarAction.entries.forEach { action ->
-            FilterChip(
-              selected = action in prefs.quickActionMenuItems,
-              onClick = { viewModel.toggleQuickActionMenuItem(action) },
-              label = { Text(action.label) },
-            )
-          }
         }
       }
     }

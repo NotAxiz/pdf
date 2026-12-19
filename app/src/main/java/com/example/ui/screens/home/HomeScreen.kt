@@ -1,9 +1,8 @@
 package com.example.ui.screens.home
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,37 +23,41 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.CopyAll
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MergeType
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -69,19 +77,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.example.domain.model.OpenBehavior
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfToolId
-import com.example.ui.components.CreateBlankPdfDialog
 import com.example.ui.components.DeleteConfirmDialog
-import com.example.ui.components.DocumentGridCard
 import com.example.ui.components.DocumentListRow
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FileDetailsDialog
 import com.example.ui.components.FolderPickerDialog
 import com.example.ui.components.RenameDocumentDialog
-import com.example.ui.components.StorageUsageBar
-import com.example.ui.components.icon
+import com.example.ui.components.formatFileSize
+import java.io.File
+
+private data class HomeQuickTileSpec(
+  val title: String,
+  val subtitle: String,
+  val icon: ImageVector,
+  val tag: String,
+  val highlight: Boolean = false,
+  val onClick: () -> Unit,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,6 +120,7 @@ fun HomeScreen(
   var copyDoc by remember { mutableStateOf<PdfDocumentItem?>(null) }
   var detailsDoc by remember { mutableStateOf<PdfDocumentItem?>(null) }
   var deleteDoc by remember { mutableStateOf<PdfDocumentItem?>(null) }
+  var searchExpanded by remember { mutableStateOf(false) }
 
   val importPdfLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -119,10 +136,6 @@ fun HomeScreen(
     }
   }
 
-  val quickTools =
-    remember(state.preferences.quickAccessTools) {
-      state.preferences.quickAccessTools.toList()
-    }
   val openDocumentByPreference: (PdfDocumentItem) -> Unit = { doc ->
     when (state.preferences.defaultOpenBehavior) {
       OpenBehavior.RESUME_LAST_PAGE -> onOpenDocument(doc.id, doc.lastReadPage)
@@ -131,122 +144,173 @@ fun HomeScreen(
     }
   }
 
+  val quickTiles =
+    listOf(
+      HomeQuickTileSpec(
+        title = "Import PDF",
+        subtitle = "Open local file",
+        icon = Icons.Rounded.FileOpen,
+        tag = "home_import_pdf_btn",
+        onClick = { importPdfLauncher.launch(arrayOf("application/pdf")) },
+      ),
+      HomeQuickTileSpec(
+        title = "From photos",
+        subtitle = "Build from gallery",
+        icon = Icons.Rounded.AddPhotoAlternate,
+        tag = "home_create_pdf_btn",
+        highlight = true,
+        onClick = onOpenCreateGallery,
+      ),
+      HomeQuickTileSpec(
+        title = "Scan",
+        subtitle = "Camera scanner",
+        icon = Icons.Rounded.DocumentScanner,
+        tag = "home_scan_btn",
+        onClick = onOpenScanner,
+      ),
+      HomeQuickTileSpec(
+        title = "All PDFs",
+        subtitle = "Browse device",
+        icon = Icons.Rounded.FolderOpen,
+        tag = "home_all_files_tile",
+        onClick = onOpenAllFiles,
+      ),
+      HomeQuickTileSpec(
+        title = "Merge",
+        subtitle = "Combine files",
+        icon = Icons.Rounded.MergeType,
+        tag = "home_merge_tile",
+        onClick = {
+          viewModel.recordToolUse(PdfToolId.MERGE)
+          onOpenTool(PdfToolId.MERGE)
+        },
+      ),
+      HomeQuickTileSpec(
+        title = "Compress",
+        subtitle = "Reduce file size",
+        icon = Icons.Rounded.Compress,
+        tag = "home_compress_tile",
+        onClick = {
+          viewModel.recordToolUse(PdfToolId.COMPRESS)
+          onOpenTool(PdfToolId.COMPRESS)
+        },
+      ),
+      HomeQuickTileSpec(
+        title = "Split",
+        subtitle = "Extract pages",
+        icon = Icons.Rounded.Splitscreen,
+        tag = "home_split_tile",
+        onClick = {
+          viewModel.recordToolUse(PdfToolId.SPLIT)
+          onOpenTool(PdfToolId.SPLIT)
+        },
+      ),
+      HomeQuickTileSpec(
+        title = "Protect",
+        subtitle = "Add password",
+        icon = Icons.Rounded.Lock,
+        tag = "home_protect_tile",
+        onClick = {
+          viewModel.recordToolUse(PdfToolId.PROTECT)
+          onOpenTool(PdfToolId.PROTECT)
+        },
+      ),
+    )
+
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     snackbarHost = { SnackbarHost(snackbarHostState) },
     containerColor = MaterialTheme.colorScheme.background,
   ) { innerPadding ->
     LazyColumn(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-      verticalArrangement = Arrangement.spacedBy(18.dp),
+      contentPadding = PaddingValues(top = 18.dp, bottom = 104.dp),
+      verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-      // Top editorial header
+      // Bold clean header matching reference UI
       item {
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column {
-            Text(
-              text = "FolioPDF",
-              style = MaterialTheme.typography.headlineMedium,
-              color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-              text = "Document workspace",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-              onClick = viewModel::toggleViewMode,
-              modifier = Modifier.testTag("home_view_toggle"),
-            ) {
+          Text(
+            text = "FolioPDF",
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          Surface(
+            onClick = {
+              searchExpanded = !searchExpanded
+              if (!searchExpanded) viewModel.onSearchChange("")
+            },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          ) {
+            Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
               Icon(
-                imageVector =
-                  if (state.isGridView) Icons.AutoMirrored.Rounded.ViewList
-                  else Icons.Rounded.GridView,
-                contentDescription = if (state.isGridView) "Switch to list view" else "Switch to grid view",
+                imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = if (searchExpanded) "Close search" else "Search PDFs",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp),
               )
             }
           }
         }
       }
 
-      // Search bar
-      item {
-        OutlinedTextField(
-          value = state.searchQuery,
-          onValueChange = viewModel::onSearchChange,
-          modifier = Modifier.fillMaxWidth().testTag("home_search_input"),
-          placeholder = { Text("Search recent PDFs or folders") },
-          leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-          trailingIcon = {
-            if (state.searchQuery.isNotEmpty()) {
-              IconButton(onClick = { viewModel.onSearchChange("") }) {
-                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+      if (searchExpanded || state.searchQuery.isNotBlank()) {
+        item {
+          TextField(
+            value = state.searchQuery,
+            onValueChange = viewModel::onSearchChange,
+            placeholder = { Text("Search PDFs") },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            },
+            trailingIcon = {
+              if (state.searchQuery.isNotEmpty()) {
+                IconButton(onClick = { viewModel.onSearchChange("") }) {
+                  Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                }
               }
-            }
-          },
-          singleLine = true,
-          shape = MaterialTheme.shapes.large,
-          colors =
-            OutlinedTextFieldDefaults.colors(
-              focusedContainerColor = MaterialTheme.colorScheme.surface,
-              unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-              unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-            ),
-        )
-      }
-
-      if (state.isBusy) {
-        item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape)) }
-      }
-
-      // Primary actions: Import PDF, Create PDF, Scan
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          FilledTonalButton(
-            onClick = { importPdfLauncher.launch(arrayOf("application/pdf")) },
-            modifier = Modifier.weight(1f).height(48.dp).testTag("home_import_pdf_btn"),
-            shape = MaterialTheme.shapes.medium,
-          ) {
-            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Import", maxLines = 1)
-          }
-          OutlinedButton(
-            onClick = onOpenCreateGallery,
-            modifier = Modifier.weight(1f).height(48.dp).testTag("home_create_pdf_btn"),
-            shape = MaterialTheme.shapes.medium,
-          ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Create", maxLines = 1)
-          }
-          FilledTonalButton(
-            onClick = onOpenScanner,
-            modifier = Modifier.weight(1f).height(48.dp).testTag("home_scan_btn"),
-            shape = MaterialTheme.shapes.medium,
-          ) {
-            Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Scan", maxLines = 1)
-          }
+            },
+            singleLine = true,
+            shape = CircleShape,
+            colors =
+              TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+              ),
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .testTag("home_search_input"),
+          )
         }
       }
 
-      // If searching, show live search results immediately
+      if (state.isBusy) {
+        item {
+          LinearProgressIndicator(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape)
+          )
+        }
+      }
+
       if (state.searchQuery.isNotBlank()) {
         item {
-          SectionTitleRow(
-            title = "Search Results (${state.allDocuments.size})",
+          HomeSectionHeader(
+            title = "Results (${state.allDocuments.size})",
             actionText = null,
             onAction = {},
           )
@@ -254,219 +318,115 @@ fun HomeScreen(
         if (state.allDocuments.isEmpty()) {
           item {
             EmptyStateView(
-              title = "No matching documents",
-              subtitle = "No PDFs match \"${state.searchQuery}\". Try another keyword or import a document.",
+              title = "No matching PDFs",
+              subtitle = "Try a different keyword or import a document.",
               isSearch = true,
+              modifier = Modifier.padding(horizontal = 16.dp),
             )
           }
         } else {
           items(state.allDocuments, key = { "search_${it.id}" }) { doc ->
-            DocumentListRow(
-              document = doc,
-              isSelectionMode = false,
-              isSelected = false,
-              onClick = { openDocumentByPreference(doc) },
-              onLongClick = { actionDoc = doc },
-              onTogglePin = { viewModel.togglePin(doc) },
-              onToggleStar = { viewModel.toggleStar(doc) },
-              onMoreClick = { actionDoc = doc },
-              showExtension = state.preferences.showFileExtensions,
-              showFileSize = state.preferences.showFileSizes,
-              showModifiedDate = state.preferences.showModificationDates,
-              hideThumbnail = state.preferences.hideSensitiveThumbnails,
-              thumbnailSize = state.preferences.thumbnailSize,
-            )
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+              DocumentListRow(
+                document = doc,
+                isSelectionMode = false,
+                isSelected = false,
+                onClick = { openDocumentByPreference(doc) },
+                onLongClick = { actionDoc = doc },
+                onTogglePin = { viewModel.togglePin(doc) },
+                onToggleStar = { viewModel.toggleStar(doc) },
+                onMoreClick = { actionDoc = doc },
+                showExtension = state.preferences.showFileExtensions,
+                showFileSize = state.preferences.showFileSizes,
+                showModifiedDate = state.preferences.showModificationDates,
+                hideThumbnail = state.preferences.hideSensitiveThumbnails,
+                thumbnailSize = state.preferences.thumbnailSize,
+              )
+            }
           }
         }
       } else {
-        // Quick access to PDF tools
+        // 2-column compact quick-action grid (reference screenshot style)
         item {
-          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitleRow(
-              title = "Quick Tools",
-              actionText = "All tools",
-              onAction = { onOpenTool(PdfToolId.MERGE) },
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              items(quickTools) { tool ->
-                QuickToolChipCard(
-                  tool = tool,
-                  onClick = {
-                    viewModel.recordToolUse(tool)
-                    onOpenTool(tool)
-                  },
-                )
-              }
-            }
-          }
-        }
-
-        // Recently used tools (when recorded)
-        if (state.recentTools.isNotEmpty()) {
-          item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              SectionTitleRow(title = "Recently Used Tools", actionText = null, onAction = {})
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.recentTools) { tool ->
-                  Surface(
-                    modifier =
-                      Modifier.clip(MaterialTheme.shapes.small)
-                        .clickable {
-                          viewModel.recordToolUse(tool)
-                          onOpenTool(tool)
-                        },
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                      Icon(
-                        imageVector = tool.icon(),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                      )
-                      Text(
-                        text = tool.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                      )
-                    }
-                  }
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            quickTiles.chunked(2).forEach { pair ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                pair.forEach { spec ->
+                  CompactActionTile(
+                    spec = spec,
+                    modifier = Modifier.weight(1f),
+                  )
                 }
               }
             }
           }
         }
 
-        // Pinned documents
+        // Recently opened — borderless portrait rounded cover carousel (matching reference!)
+        item {
+          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            HomeSectionHeader(
+              title = "Recently opened",
+              actionText = "Show all",
+              onAction = onOpenAllFiles,
+            )
+            if (state.recentDocuments.isEmpty()) {
+              EmptyStateView(
+                title = "No PDFs yet",
+                subtitle = "Import a PDF, scan pages, or build one from photos.",
+                actionLabel = "Import PDF",
+                onAction = { importPdfLauncher.launch(arrayOf("application/pdf")) },
+                modifier = Modifier.padding(horizontal = 16.dp),
+              )
+            } else {
+              LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+              ) {
+                items(state.recentDocuments.take(10), key = { "recent_${it.id}" }) { doc ->
+                  CoverCarouselCard(
+                    document = doc,
+                    hideThumbnail = state.preferences.hideSensitiveThumbnails,
+                    showExtension = state.preferences.showFileExtensions,
+                    onClick = { openDocumentByPreference(doc) },
+                    onLongClick = { actionDoc = doc },
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // Pinned documents carousel
         if (state.pinnedDocuments.isNotEmpty()) {
           item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              SectionTitleRow(title = "Pinned", actionText = null, onAction = {})
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              HomeSectionHeader(
+                title = "Pinned",
+                actionText = "Show all",
+                onAction = onOpenAllFiles,
+              )
+              LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+              ) {
                 items(state.pinnedDocuments, key = { "pin_${it.id}" }) { doc ->
-                  DocumentGridCard(
+                  CoverCarouselCard(
                     document = doc,
-                    isSelectionMode = false,
-                    isSelected = false,
+                    hideThumbnail = state.preferences.hideSensitiveThumbnails,
+                    showExtension = state.preferences.showFileExtensions,
                     onClick = { openDocumentByPreference(doc) },
                     onLongClick = { actionDoc = doc },
-                    onTogglePin = { viewModel.togglePin(doc) },
-                    onToggleStar = { viewModel.toggleStar(doc) },
-                    onMoreClick = { actionDoc = doc },
-                    showExtension = state.preferences.showFileExtensions,
-                    showFileSize = state.preferences.showFileSizes,
-                    showModifiedDate = state.preferences.showModificationDates,
-                    hideThumbnail = state.preferences.hideSensitiveThumbnails,
-                    thumbnailSize = state.preferences.thumbnailSize,
-                    modifier = Modifier.width(164.dp),
                   )
                 }
               }
             }
-          }
-        }
-
-        // Starred documents
-        if (state.starredDocuments.isNotEmpty()) {
-          item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              SectionTitleRow(title = "Starred", actionText = null, onAction = {})
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(state.starredDocuments, key = { "star_${it.id}" }) { doc ->
-                  DocumentGridCard(
-                    document = doc,
-                    isSelectionMode = false,
-                    isSelected = false,
-                    onClick = { openDocumentByPreference(doc) },
-                    onLongClick = { actionDoc = doc },
-                    onTogglePin = { viewModel.togglePin(doc) },
-                    onToggleStar = { viewModel.toggleStar(doc) },
-                    onMoreClick = { actionDoc = doc },
-                    showExtension = state.preferences.showFileExtensions,
-                    showFileSize = state.preferences.showFileSizes,
-                    showModifiedDate = state.preferences.showModificationDates,
-                    hideThumbnail = state.preferences.hideSensitiveThumbnails,
-                    thumbnailSize = state.preferences.thumbnailSize,
-                    modifier = Modifier.width(164.dp),
-                  )
-                }
-              }
-            }
-          }
-        }
-
-        // Storage usage indicator
-        item { StorageUsageBar(storage = state.storageUsage) }
-
-        // Recent PDFs / Recently opened
-        item {
-          SectionTitleRow(
-            title = "Recent & Opened PDFs",
-            actionText = if (state.recentDocuments.isNotEmpty()) "Browse files" else null,
-            onAction = onOpenAllFiles,
-          )
-        }
-
-        if (state.recentDocuments.isEmpty()) {
-          item {
-            EmptyStateView(
-              title = "Your PDF workspace is ready",
-              subtitle = "Import a PDF from your device, scan paper pages with the camera, or create a blank document to begin.",
-              actionLabel = "Import PDF",
-              onAction = { importPdfLauncher.launch(arrayOf("application/pdf")) },
-            )
-          }
-        } else if (state.isGridView) {
-          val cols = state.preferences.gridColumnCount.coerceIn(2, 4)
-          val rows = state.recentDocuments.chunked(cols)
-          items(rows, key = { "grid_${it.first().id}" }) { rowDocs ->
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              rowDocs.forEach { doc ->
-                DocumentGridCard(
-                  document = doc,
-                  isSelectionMode = false,
-                  isSelected = false,
-                  onClick = { openDocumentByPreference(doc) },
-                  onLongClick = { actionDoc = doc },
-                  onTogglePin = { viewModel.togglePin(doc) },
-                  onToggleStar = { viewModel.toggleStar(doc) },
-                  onMoreClick = { actionDoc = doc },
-                  showExtension = state.preferences.showFileExtensions,
-                  showFileSize = state.preferences.showFileSizes,
-                  showModifiedDate = state.preferences.showModificationDates,
-                  hideThumbnail = state.preferences.hideSensitiveThumbnails,
-                  thumbnailSize = state.preferences.thumbnailSize,
-                  modifier = Modifier.weight(1f),
-                )
-              }
-              repeat(cols - rowDocs.size) { Spacer(modifier = Modifier.weight(1f)) }
-            }
-          }
-        } else {
-          items(state.recentDocuments, key = { "recent_${it.id}" }) { doc ->
-            DocumentListRow(
-              document = doc,
-              isSelectionMode = false,
-              isSelected = false,
-              onClick = { openDocumentByPreference(doc) },
-              onLongClick = { actionDoc = doc },
-              onTogglePin = { viewModel.togglePin(doc) },
-              onToggleStar = { viewModel.toggleStar(doc) },
-              onMoreClick = { actionDoc = doc },
-              showExtension = state.preferences.showFileExtensions,
-              showFileSize = state.preferences.showFileSizes,
-              showModifiedDate = state.preferences.showModificationDates,
-              hideThumbnail = state.preferences.hideSensitiveThumbnails,
-              thumbnailSize = state.preferences.thumbnailSize,
-            )
           }
         }
       }
@@ -485,7 +445,7 @@ fun HomeScreen(
         )
         ListItem(
           headlineContent = { Text(if (doc.isPinned) "Unpin from Home" else "Pin to Home") },
-          leadingContent = { Icon(Icons.Rounded.Add, contentDescription = null) },
+          leadingContent = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
           modifier =
             Modifier.clickable {
               viewModel.togglePin(doc)
@@ -493,12 +453,12 @@ fun HomeScreen(
             },
         )
         ListItem(
-          headlineContent = { Text("Share PDF") },
+          headlineContent = { Text("Share") },
           leadingContent = { Icon(Icons.Rounded.Share, contentDescription = null) },
           modifier =
             Modifier.clickable {
               context.startActivity(
-                android.content.Intent.createChooser(viewModel.shareIntent(doc), "Share PDF")
+                Intent.createChooser(viewModel.shareIntent(doc), "Share PDF")
               )
               actionDoc = null
             },
@@ -550,11 +510,8 @@ fun HomeScreen(
           },
           modifier =
             Modifier.clickable {
-              if (state.preferences.confirmBeforeDelete) {
-                deleteDoc = doc
-              } else {
-                viewModel.deleteDocument(doc)
-              }
+              if (state.preferences.confirmBeforeDelete) deleteDoc = doc
+              else viewModel.deleteDocument(doc)
               actionDoc = null
             },
         )
@@ -604,7 +561,7 @@ fun HomeScreen(
       onOpenDocument = {
         onOpenDocument(
           doc.id,
-          if (state.preferences.defaultOpenBehavior == com.example.domain.model.OpenBehavior.ALWAYS_FIRST_PAGE) 0
+          if (state.preferences.defaultOpenBehavior == OpenBehavior.ALWAYS_FIRST_PAGE) 0
           else doc.lastReadPage,
         )
       },
@@ -624,64 +581,147 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SectionTitleRow(
-  title: String,
-  actionText: String?,
-  onAction: () -> Unit,
+private fun CompactActionTile(
+  spec: HomeQuickTileSpec,
+  modifier: Modifier = Modifier,
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
+  Surface(
+    onClick = spec.onClick,
+    shape = RoundedCornerShape(18.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    modifier = modifier.testTag(spec.tag),
   ) {
-    Text(
-      text = title,
-      style = MaterialTheme.typography.titleMedium,
-      fontWeight = FontWeight.SemiBold,
-    )
-    AnimatedVisibility(visible = actionText != null) {
-      if (actionText != null) {
-        TextButton(onClick = onAction) { Text(actionText) }
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier.size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(
+              if (spec.highlight) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = spec.icon,
+          contentDescription = null,
+          tint =
+            if (spec.highlight) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onPrimaryContainer,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = spec.title,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = spec.subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
       }
     }
   }
 }
 
 @Composable
-private fun QuickToolChipCard(
-  tool: PdfToolId,
-  onClick: () -> Unit,
+private fun HomeSectionHeader(
+  title: String,
+  actionText: String?,
+  onAction: () -> Unit,
 ) {
-  Surface(
-    modifier =
-      Modifier.width(126.dp)
-        .clip(MaterialTheme.shapes.medium)
-        .clickable(onClick = onClick),
-    shape = MaterialTheme.shapes.medium,
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
   ) {
-    Column(
-      modifier = Modifier.padding(12.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Box(
-        modifier =
-          Modifier.size(36.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = tool.icon(),
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onPrimaryContainer,
-          modifier = Modifier.size(20.dp),
+    Text(
+      text = title,
+      style = MaterialTheme.typography.titleLarge,
+      fontWeight = FontWeight.Bold,
+      color = MaterialTheme.colorScheme.onBackground,
+    )
+    if (actionText != null) {
+      TextButton(onClick = onAction) {
+        Text(
+          text = actionText,
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
         )
       }
+    }
+  }
+}
+
+@Composable
+private fun CoverCarouselCard(
+  document: PdfDocumentItem,
+  hideThumbnail: Boolean,
+  showExtension: Boolean,
+  onClick: () -> Unit,
+  onLongClick: () -> Unit,
+) {
+  Column(
+    modifier =
+      Modifier.width(146.dp)
+        .clip(RoundedCornerShape(14.dp))
+        .clickable(onClick = onClick)
+        .testTag("home_cover_${document.id}"),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Box(
+      modifier =
+        Modifier.fillMaxWidth()
+          .aspectRatio(0.82f)
+          .clip(RoundedCornerShape(16.dp))
+          .background(MaterialTheme.colorScheme.surfaceContainerLow),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (!hideThumbnail && !document.thumbnailPath.isNullOrBlank() && File(document.thumbnailPath).exists()) {
+        AsyncImage(
+          model = File(document.thumbnailPath),
+          contentDescription = "${document.title} preview",
+          modifier = Modifier.fillMaxSize(),
+          contentScale = ContentScale.Crop,
+        )
+      } else {
+        Icon(
+          imageVector = if (document.isEncrypted) Icons.Rounded.Lock else Icons.Rounded.PictureAsPdf,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+          modifier = Modifier.size(36.dp),
+        )
+      }
+    }
+    Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+      val displayTitle =
+        if (showExtension && !document.title.endsWith(".pdf", ignoreCase = true)) {
+          "${document.title}.pdf"
+        } else document.title
       Text(
-        text = tool.title,
-        style = MaterialTheme.typography.labelLarge,
+        text = displayTitle,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = "${document.pageCount}p · ${formatFileSize(document.fileSizeBytes)}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )

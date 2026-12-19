@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -267,81 +268,356 @@ fun PdfReaderScreen(
   }
 
   val isBookmarked = state.bookmarks.any { it.pageIndex == state.currentPage }
+  var chromeVisible by remember { mutableStateOf(!state.fullScreen) }
+  LaunchedEffect(state.fullScreen) {
+    chromeVisible = !state.fullScreen
+  }
 
-  Scaffold(
-    snackbarHost = { SnackbarHost(snackbarHostState) },
-    topBar = {
-      if (!state.fullScreen) {
-        TopAppBar(
-          title = {
-            Column {
-              Text(
-                text = state.document?.title ?: "PDF Reader",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+  val effectiveReadingMode =
+    if (state.darkReadingMode) ReaderReadingMode.NIGHT
+    else state.preferences.readerReadingMode
+  val canvasBackground =
+    when (effectiveReadingMode) {
+      ReaderReadingMode.NIGHT -> Color(0xFF171412)
+      ReaderReadingMode.SEPIA -> Color(0xFFE7D9BE)
+      ReaderReadingMode.EYE_COMFORT -> Color(0xFFEDE4CE)
+      ReaderReadingMode.CUSTOM -> Color(state.preferences.customPdfBgArgb).copy(alpha = 0.9f)
+      ReaderReadingMode.STANDARD -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
+  val pillSurfaceColor =
+    if (effectiveReadingMode == ReaderReadingMode.NIGHT) {
+      Color(0xFF26221E).copy(alpha = 0.92f)
+    } else {
+      MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+    }
+  val pillContentColor =
+    if (effectiveReadingMode == ReaderReadingMode.NIGHT) {
+      Color(0xFFF3ECE2)
+    } else {
+      MaterialTheme.colorScheme.onSurface
+    }
+  val pillMutedColor = pillContentColor.copy(alpha = 0.68f)
+
+  val pageGap = state.preferences.pageSpacingDp.coerceIn(2, 24).dp
+  val showChrome = !state.fullScreen && chromeVisible
+
+  Box(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .background(canvasBackground)
+  ) {
+    when (val load = state.loadState) {
+      is ReaderLoadState.Loading -> {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(strokeWidth = 2.5.dp)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+              "Opening PDF...",
+              style = MaterialTheme.typography.bodyMedium,
+              color = pillMutedColor,
+            )
+          }
+        }
+      }
+
+      is ReaderLoadState.NeedsPassword -> {
+        AlertDialog(
+          onDismissRequest = onBack,
+          title = { Text("Protected PDF") },
+          text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(load.message ?: "Enter password to unlock and read this PDF.")
+              OutlinedTextField(
+                value = passwordInput,
+                onValueChange = { passwordInput = it },
+                label = { Text("Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
               )
-              if (state.pageCount > 0) {
-                Text(
-                  text = "Page ${state.currentPage + 1} of ${state.pageCount}",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
             }
           },
-          navigationIcon = {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("reader_back_btn")) {
-              Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-            }
+          confirmButton = {
+            Button(onClick = { viewModel.submitPassword(passwordInput) }) { Text("Unlock") }
           },
-          actions = {
-            if (state.isEditMode) {
-              IconButton(onClick = viewModel::undo, enabled = state.canUndo) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
-              }
-              IconButton(onClick = viewModel::redo, enabled = state.canRedo) {
-                Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
-              }
-              IconButton(
-                onClick = { showSaveDialog = true },
-                modifier = Modifier.testTag("reader_save_edits_btn"),
+          dismissButton = { TextButton(onClick = onBack) { Text("Cancel") } },
+        )
+      }
+
+      is ReaderLoadState.Error -> {
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(load.message, color = MaterialTheme.colorScheme.error)
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(onClick = onBack) { Text("Back") }
+          }
+        }
+      }
+
+      is ReaderLoadState.Ready -> {
+        var localZoom by remember { mutableFloatStateOf(state.zoom) }
+        var panX by remember { mutableFloatStateOf(0f) }
+        var panY by remember { mutableFloatStateOf(0f) }
+        var settledZoomTier by remember { mutableIntStateOf(0) }
+
+        LaunchedEffect(state.zoom) {
+          if (kotlin.math.abs(state.zoom - localZoom) > 0.04f) {
+            localZoom = state.zoom
+            if (state.zoom <= 1.04f) {
+              panX = 0f
+              panY = 0f
+            }
+          }
+        }
+
+        LaunchedEffect(localZoom) {
+          delay(160)
+          settledZoomTier = if (localZoom > 1.32f) 1 else 0
+          if (kotlin.math.abs(localZoom - state.zoom) > 0.02f) {
+            viewModel.setZoom(localZoom, "Pinch")
+          }
+        }
+
+        BoxWithConstraints(
+          modifier =
+            Modifier.fillMaxSize().let { base ->
+              if (!state.isEditMode) {
+                base
+                  .pointerInput(Unit) {
+                    detectTapGestures(
+                      onTap = {
+                        if (state.fullScreen) {
+                          viewModel.toggleFullScreen()
+                        } else {
+                          chromeVisible = !chromeVisible
+                        }
+                      },
+                      onDoubleTap = {
+                        if (localZoom > 1.25f) {
+                          localZoom = 1f
+                          panX = 0f
+                          panY = 0f
+                        } else {
+                          localZoom = 2.1f
+                        }
+                      },
+                    )
+                  }
+                  .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoomDelta, _ ->
+                      val nextZoom = (localZoom * zoomDelta).coerceIn(0.85f, 3.5f)
+                      localZoom = nextZoom
+                      if (nextZoom > 1.04f) {
+                        val maxPanX = (size.width * (nextZoom - 1f)) / 2f
+                        val maxPanY = (size.height * (nextZoom - 1f)) / 2f
+                        panX = (panX + pan.x).coerceIn(-maxPanX, maxPanX)
+                        panY = (panY + pan.y).coerceIn(-maxPanY, maxPanY)
+                      } else {
+                        panX = 0f
+                        panY = 0f
+                      }
+                    }
+                  }
+              } else base
+            }
+        ) {
+          val containerWidthPx =
+            with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx().toInt() }
+          val baseRenderWidthPx = containerWidthPx.coerceIn(720, 1280)
+          val zoomedRenderWidthPx = (baseRenderWidthPx * 1.55f).toInt().coerceAtMost(1920)
+          val effectiveRenderWidthPx =
+            if (settledZoomTier > 0) zoomedRenderWidthPx else baseRenderWidthPx
+
+          LaunchedEffect(state.currentPage, baseRenderWidthPx) {
+            viewModel.preloadAdjacentPages(state.currentPage, baseRenderWidthPx)
+          }
+
+          val pageRenderModifier =
+            Modifier.graphicsLayer {
+              scaleX = localZoom
+              scaleY = localZoom
+              translationX = panX
+              translationY = panY
+            }
+
+          val layoutDir =
+            if (state.preferences.layoutDirectionPref == LayoutDirectionPref.RTL) LayoutDirection.Rtl
+            else LayoutDirection.Ltr
+          CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
+            if (state.readingDirection == ReadingDirection.VERTICAL &&
+                state.pageLayout == PageLayoutMode.CONTINUOUS) {
+              LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().then(pageRenderModifier),
+                contentPadding =
+                  PaddingValues(
+                    top = if (showChrome) 70.dp else 4.dp,
+                    bottom = if (showChrome) (if (state.isEditMode) 156.dp else 88.dp) else 8.dp,
+                    start = 2.dp,
+                    end = 2.dp,
+                  ),
+                verticalArrangement = Arrangement.spacedBy(pageGap),
+                horizontalAlignment = Alignment.CenterHorizontally,
               ) {
-                Icon(Icons.Rounded.Save, contentDescription = "Save edits")
+                items(state.pageCount, key = { it }) { pageIdx ->
+                  val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
+                  val targetWidth =
+                    if (pageIdx == state.currentPage) effectiveRenderWidthPx else baseRenderWidthPx
+                  PdfPageWithEditorCard(
+                    pageIndex = pageIdx,
+                    aspectRatio = ratio,
+                    renderWidthPx = targetWidth,
+                    darkReadingMode = state.darkReadingMode,
+                    state = state,
+                    viewModel = viewModel,
+                    onRequestAddTextAt = { x, y -> pendingTextPos = x to y },
+                    onRequestAddNoteAt = { x, y -> pendingNotePos = x to y },
+                    onRequestAddStampAt = { x, y -> pendingStampPos = x to y },
+                    onStickyNoteClick = { viewingNote = it },
+                  )
+                }
               }
             } else {
-              IconButton(onClick = { showSearchSheet = true }) {
-                Icon(Icons.Rounded.Search, contentDescription = "Search inside PDF")
-              }
-              IconButton(onClick = viewModel::toggleBookmarkCurrentPage) {
-                Icon(
-                  imageVector =
-                    if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                  contentDescription = "Toggle bookmark",
-                  tint =
-                    if (isBookmarked) MaterialTheme.colorScheme.secondary
-                    else MaterialTheme.colorScheme.onSurface,
-                )
-              }
-              if (state.preferences.showBookmarksPanel) {
-                IconButton(onClick = { showNavDrawerSheet = true }) {
-                  Icon(Icons.AutoMirrored.Rounded.ListAlt, contentDescription = "Outline & bookmarks")
+              HorizontalPager(
+                state = pagerState,
+                pageSpacing = pageGap,
+                modifier = Modifier.fillMaxSize().then(pageRenderModifier),
+              ) { pageIdx ->
+                val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
+                val targetWidth =
+                  if (pageIdx == state.currentPage) effectiveRenderWidthPx else baseRenderWidthPx
+                Box(
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .padding(
+                        horizontal = 2.dp,
+                        vertical = if (showChrome) 68.dp else 4.dp,
+                      ),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  PdfPageWithEditorCard(
+                    pageIndex = pageIdx,
+                    aspectRatio = ratio,
+                    renderWidthPx = targetWidth,
+                    darkReadingMode = state.darkReadingMode,
+                    state = state,
+                    viewModel = viewModel,
+                    onRequestAddTextAt = { x, y -> pendingTextPos = x to y },
+                    onRequestAddNoteAt = { x, y -> pendingNotePos = x to y },
+                    onRequestAddStampAt = { x, y -> pendingStampPos = x to y },
+                    onStickyNoteClick = { viewingNote = it },
+                  )
                 }
               }
             }
-            IconButton(
-              onClick = { viewModel.setEditMode(!state.isEditMode) },
-              modifier = Modifier.testTag("reader_toggle_edit_btn"),
-            ) {
-              Icon(
-                imageVector = if (state.isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                contentDescription = if (state.isEditMode) "Finish editing" else "Edit & annotate",
+          }
+        }
+      }
+    }
+
+    // Floating translucent top pill bar
+    AnimatedVisibility(
+      visible = showChrome || state.loadState is ReaderLoadState.Error,
+      modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = pillSurfaceColor,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, pillContentColor.copy(alpha = 0.08f)),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          IconButton(onClick = onBack, modifier = Modifier.testTag("reader_back_btn")) {
+            Icon(
+              Icons.AutoMirrored.Rounded.ArrowBack,
+              contentDescription = "Back",
+              tint = pillContentColor,
+            )
+          }
+          Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
+            Text(
+              text = state.document?.title ?: "PDF Reader",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = pillContentColor,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            if (state.pageCount > 0) {
+              Text(
+                text = "Page ${state.currentPage + 1} of ${state.pageCount}",
+                style = MaterialTheme.typography.labelSmall,
+                color = pillMutedColor,
+                maxLines = 1,
               )
             }
+          }
+          if (state.isEditMode) {
+            IconButton(onClick = viewModel::undo, enabled = state.canUndo) {
+              Icon(
+                Icons.AutoMirrored.Rounded.Undo,
+                contentDescription = "Undo",
+                tint = if (state.canUndo) pillContentColor else pillMutedColor.copy(alpha = 0.4f),
+              )
+            }
+            IconButton(onClick = viewModel::redo, enabled = state.canRedo) {
+              Icon(
+                Icons.AutoMirrored.Rounded.Redo,
+                contentDescription = "Redo",
+                tint = if (state.canRedo) pillContentColor else pillMutedColor.copy(alpha = 0.4f),
+              )
+            }
+            IconButton(
+              onClick = { showSaveDialog = true },
+              modifier = Modifier.testTag("reader_save_edits_btn"),
+            ) {
+              Icon(Icons.Rounded.Save, contentDescription = "Save edits", tint = pillContentColor)
+            }
+          } else {
+            IconButton(onClick = { showSearchSheet = true }) {
+              Icon(Icons.Rounded.Search, contentDescription = "Search inside PDF", tint = pillContentColor)
+            }
+            IconButton(onClick = viewModel::toggleBookmarkCurrentPage) {
+              Icon(
+                imageVector =
+                  if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                contentDescription = "Toggle bookmark",
+                tint =
+                  if (isBookmarked) MaterialTheme.colorScheme.primary
+                  else pillContentColor,
+              )
+            }
+          }
+          IconButton(
+            onClick = { viewModel.setEditMode(!state.isEditMode) },
+            modifier = Modifier.testTag("reader_toggle_edit_btn"),
+          ) {
+            Icon(
+              imageVector = if (state.isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+              contentDescription = if (state.isEditMode) "Finish editing" else "Edit & annotate",
+              tint = if (state.isEditMode) MaterialTheme.colorScheme.primary else pillContentColor,
+            )
+          }
+          Box {
             IconButton(onClick = { showOverflow = true }) {
-              Icon(Icons.Rounded.MoreVert, contentDescription = "More reader options")
+              Icon(Icons.Rounded.MoreVert, contentDescription = "More reader options", tint = pillContentColor)
             }
             DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
+              DropdownMenuItem(
+                text = { Text("Contents & bookmarks") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, contentDescription = null) },
+                onClick = {
+                  showOverflow = false
+                  showNavDrawerSheet = true
+                },
+              )
               DropdownMenuItem(
                 text = { Text("Select & copy page text") },
                 leadingIcon = { Icon(Icons.Rounded.SelectAll, contentDescription = null) },
@@ -352,7 +628,7 @@ fun PdfReaderScreen(
                 },
               )
               DropdownMenuItem(
-                text = { Text(if (state.darkReadingMode) "Standard paper mode" else "Dark reading mode") },
+                text = { Text(if (state.darkReadingMode) "Standard paper mode" else "Night reading mode") },
                 leadingIcon = { Icon(Icons.Rounded.DarkMode, contentDescription = null) },
                 onClick = {
                   showOverflow = false
@@ -410,22 +686,66 @@ fun PdfReaderScreen(
                 },
               )
             }
-          },
+          }
+        }
+      }
+    }
+
+    // Quiet page number pill when chrome is hidden
+    if (!showChrome && state.preferences.showPageNumbers && state.pageCount > 0 && state.loadState is ReaderLoadState.Ready) {
+      Surface(
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+        shape = CircleShape,
+        color = pillSurfaceColor,
+        border = BorderStroke(1.dp, pillContentColor.copy(alpha = 0.08f)),
+      ) {
+        Text(
+          text = "${state.currentPage + 1} / ${state.pageCount}",
+          style = MaterialTheme.typography.labelSmall,
+          color = pillContentColor,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
       }
-    },
-    bottomBar = {
-      if (!state.fullScreen && state.loadState is ReaderLoadState.Ready) {
-        Surface(
-          tonalElevation = 3.dp,
-          shadowElevation = 6.dp,
-          color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-          Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            if (state.isEditMode) {
-              // Edit & Annotation Toolbar
+    }
+
+    // Exit full screen pill
+    if (state.fullScreen) {
+      Surface(
+        modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
+        shape = CircleShape,
+        color = pillSurfaceColor,
+        border = BorderStroke(1.dp, pillContentColor.copy(alpha = 0.1f)),
+      ) {
+        IconButton(onClick = viewModel::toggleFullScreen) {
+          Icon(
+            Icons.Rounded.FullscreenExit,
+            contentDescription = "Exit full screen",
+            tint = pillContentColor,
+          )
+        }
+      }
+    }
+
+    // Floating bottom pill dock + optional edit/thumbnail pill
+    AnimatedVisibility(
+      visible = showChrome && state.loadState is ReaderLoadState.Ready,
+      modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (state.isEditMode) {
+          Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = pillSurfaceColor,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, pillContentColor.copy(alpha = 0.08f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
               LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
@@ -466,11 +786,10 @@ fun PdfReaderScreen(
                 }
               }
               Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Text("Color:", style = MaterialTheme.typography.labelSmall)
                 listOf(
                     0xFFC84B31.toInt(),
                     0xFFFFD54F.toInt(),
@@ -495,394 +814,165 @@ fun PdfReaderScreen(
                 Text(
                   text = "${state.editorElements.size} edits",
                   style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.primary,
+                  color = pillContentColor,
                 )
               }
-            } else {
-              // Thumbnail Strip when expanded
-              AnimatedVisibility(visible = showThumbnailsStrip && state.pageCount > 0) {
-                LazyRow(
-                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  items(state.pageCount) { idx ->
-                    val selected = idx == state.currentPage
-                    Surface(
-                      modifier =
-                        Modifier.size(width = 58.dp, height = 78.dp)
-                          .clip(RoundedCornerShape(8.dp))
-                          .clickable { jumpToPage(idx) },
-                      border =
-                        BorderStroke(
-                          if (selected) 2.dp else 1.dp,
-                          if (selected) MaterialTheme.colorScheme.primary
-                          else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                        ),
-                      shape = RoundedCornerShape(8.dp),
-                    ) {
-                      Box(contentAlignment = Alignment.Center) {
-                        PdfPageBitmapView(
-                          pageIndex = idx,
-                          widthPx = 180,
-                          isThumbnail = true,
-                          darkReadingMode = state.darkReadingMode,
-                          renderProvider = { p, w, t -> viewModel.renderPageBitmap(p, w, t) },
-                        )
-                        Surface(
-                          modifier = Modifier.align(Alignment.BottomCenter).padding(3.dp),
-                          shape = RoundedCornerShape(4.dp),
-                          color = Color.Black.copy(alpha = 0.65f),
-                        ) {
-                          Text(
-                            text = "${idx + 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                          )
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-
-              // Reading progress indicator
-              if (state.preferences.showReadingProgress) {
-                val progress =
-                  if (state.pageCount > 1) state.currentPage.toFloat() / (state.pageCount - 1) else 1f
-                LinearProgressIndicator(
-                  progress = { progress },
-                  modifier = Modifier.fillMaxWidth().height(3.dp),
-                )
-              }
-
-              val visibleActions =
-                state.preferences.toolbarActionOrder.filterNot {
-                  it in state.preferences.hiddenToolbarActions
-                }
-              val showBarLabels =
-                state.preferences.toolbarLabelMode == ToolbarLabelMode.ICON_AND_LABEL ||
-                  state.preferences.improvedIconLabels
-              val useCompactBar = state.preferences.compactToolbar
-              val useRounded = state.preferences.iconStyle == IconPackStyle.ROUNDED
-
-              Row(
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = if (useCompactBar) 0.dp else 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (useCompactBar) 2.dp else 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            }
+          }
+        } else {
+          // Thumbnail Strip when expanded
+          AnimatedVisibility(visible = showThumbnailsStrip && state.pageCount > 0) {
+            Surface(
+              shape = RoundedCornerShape(22.dp),
+              color = pillSurfaceColor,
+              shadowElevation = 6.dp,
+              border = BorderStroke(1.dp, pillContentColor.copy(alpha = 0.08f)),
+            ) {
+              LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                visibleActions.forEach { action ->
-                  val onActionClick: () -> Unit = {
-                    when (action) {
-                      ReaderToolbarAction.THUMBNAILS ->
-                        showThumbnailsStrip = !showThumbnailsStrip
-                      ReaderToolbarAction.DIRECTION -> viewModel.toggleReadingDirection()
-                      ReaderToolbarAction.LAYOUT -> viewModel.togglePageLayout()
-                      ReaderToolbarAction.ZOOM ->
-                        if (state.fitModeLabel == "Fit Width") viewModel.fitPage()
-                        else viewModel.fitWidth()
-                      ReaderToolbarAction.BOOKMARK -> viewModel.toggleBookmarkCurrentPage()
-                      ReaderToolbarAction.SEARCH -> showSearchSheet = true
-                      ReaderToolbarAction.EDIT -> viewModel.setEditMode(!state.isEditMode)
-                      ReaderToolbarAction.ROTATE -> viewModel.rotateCurrentOrAllPages(allPages = false)
-                      ReaderToolbarAction.FULLSCREEN -> viewModel.toggleFullScreen()
-                      ReaderToolbarAction.PRINT -> viewModel.printDocument(context)
-                      ReaderToolbarAction.SHARE ->
-                        viewModel.shareIntent()?.let { intent ->
-                          context.startActivity(Intent.createChooser(intent, "Share PDF"))
-                        }
-                    }
-                  }
-                  Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 2.dp),
+                items(state.pageCount) { idx ->
+                  val selected = idx == state.currentPage
+                  Surface(
+                    modifier =
+                      Modifier.size(width = 52.dp, height = 70.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { jumpToPage(idx) },
+                    border =
+                      BorderStroke(
+                        if (selected) 2.dp else 1.dp,
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else pillContentColor.copy(alpha = 0.2f),
+                      ),
+                    shape = RoundedCornerShape(10.dp),
                   ) {
-                    IconButton(onClick = onActionClick) {
-                      Icon(
-                        imageVector = iconForToolbarAction(action, useRounded),
-                        contentDescription = action.label,
-                        tint =
-                          if (action == ReaderToolbarAction.BOOKMARK && isBookmarked)
-                            MaterialTheme.colorScheme.secondary
-                          else MaterialTheme.colorScheme.onSurface,
+                    Box(contentAlignment = Alignment.Center) {
+                      PdfPageBitmapView(
+                        pageIndex = idx,
+                        widthPx = 180,
+                        isThumbnail = true,
+                        darkReadingMode = state.darkReadingMode,
+                        renderProvider = { p, w, t -> viewModel.renderPageBitmap(p, w, t) },
                       )
-                    }
-                    if (showBarLabels) {
-                      Text(
-                        text =
-                          if (action == ReaderToolbarAction.ZOOM) "${(state.zoom * 100).toInt()}%"
-                          else action.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                      )
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-  ) { innerPadding ->
-    val effectiveReadingMode =
-      if (state.darkReadingMode) ReaderReadingMode.NIGHT
-      else state.preferences.readerReadingMode
-    val canvasBackground =
-      when (effectiveReadingMode) {
-        ReaderReadingMode.NIGHT -> Color(0xFF0E1013)
-        ReaderReadingMode.SEPIA -> Color(0xFFE7D9BE)
-        ReaderReadingMode.EYE_COMFORT -> Color(0xFFEDE4CE)
-        ReaderReadingMode.CUSTOM -> Color(state.preferences.customPdfBgArgb).copy(alpha = 0.85f)
-        ReaderReadingMode.STANDARD -> MaterialTheme.colorScheme.surfaceContainerHighest
-      }
-
-    Box(
-      modifier =
-        Modifier.fillMaxSize()
-          .padding(innerPadding)
-          .background(canvasBackground)
-    ) {
-      when (val load = state.loadState) {
-        is ReaderLoadState.Loading -> {
-          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              CircularProgressIndicator()
-              Spacer(modifier = Modifier.height(12.dp))
-              Text("Opening PDF...", style = MaterialTheme.typography.bodyMedium)
-            }
-          }
-        }
-
-        is ReaderLoadState.NeedsPassword -> {
-          AlertDialog(
-            onDismissRequest = onBack,
-            title = { Text("Protected PDF") },
-            text = {
-              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(load.message ?: "Enter password to unlock and read this PDF.")
-                OutlinedTextField(
-                  value = passwordInput,
-                  onValueChange = { passwordInput = it },
-                  label = { Text("Password") },
-                  visualTransformation = PasswordVisualTransformation(),
-                  singleLine = true,
-                  modifier = Modifier.fillMaxWidth(),
-                )
-              }
-            },
-            confirmButton = {
-              Button(onClick = { viewModel.submitPassword(passwordInput) }) { Text("Unlock") }
-            },
-            dismissButton = { TextButton(onClick = onBack) { Text("Cancel") } },
-          )
-        }
-
-        is ReaderLoadState.Error -> {
-          Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Text(load.message, color = MaterialTheme.colorScheme.error)
-              Spacer(modifier = Modifier.height(12.dp))
-              Button(onClick = onBack) { Text("Back") }
-            }
-          }
-        }
-
-        is ReaderLoadState.Ready -> {
-          var localZoom by remember { mutableFloatStateOf(state.zoom) }
-          var panX by remember { mutableFloatStateOf(0f) }
-          var panY by remember { mutableFloatStateOf(0f) }
-          var settledZoomTier by remember { mutableIntStateOf(0) }
-
-          // Keep localZoom in sync when user changes zoom via toolbar buttons / fit modes
-          LaunchedEffect(state.zoom) {
-            if (kotlin.math.abs(state.zoom - localZoom) > 0.04f) {
-              localZoom = state.zoom
-              if (state.zoom <= 1.04f) {
-                panX = 0f
-                panY = 0f
-              }
-            }
-          }
-
-          // Debounce bitmap resolution tier upgrade & ViewModel zoom sync after gesture settles
-          LaunchedEffect(localZoom) {
-            delay(160)
-            val desiredTier = if (localZoom > 1.32f) 1 else 0
-            settledZoomTier = desiredTier
-            if (kotlin.math.abs(localZoom - state.zoom) > 0.02f) {
-              viewModel.setZoom(localZoom, "Pinch")
-            }
-          }
-
-          BoxWithConstraints(
-            modifier =
-              Modifier.fillMaxSize().let { base ->
-                if (!state.isEditMode) {
-                  base
-                    .pointerInput(Unit) {
-                      detectTapGestures(
-                        onDoubleTap = {
-                          if (localZoom > 1.25f) {
-                            localZoom = 1f
-                            panX = 0f
-                            panY = 0f
-                          } else {
-                            localZoom = 2.1f
-                          }
-                        }
-                      )
-                    }
-                    .pointerInput(Unit) {
-                      detectTransformGestures { _, pan, zoomDelta, _ ->
-                        val nextZoom = (localZoom * zoomDelta).coerceIn(0.85f, 3.5f)
-                        localZoom = nextZoom
-                        if (nextZoom > 1.04f) {
-                          val maxPanX = (size.width * (nextZoom - 1f)) / 2f
-                          val maxPanY = (size.height * (nextZoom - 1f)) / 2f
-                          panX = (panX + pan.x).coerceIn(-maxPanX, maxPanX)
-                          panY = (panY + pan.y).coerceIn(-maxPanY, maxPanY)
-                        } else {
-                          panX = 0f
-                          panY = 0f
-                        }
+                      Surface(
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(3.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.Black.copy(alpha = 0.68f),
+                      ) {
+                        Text(
+                          text = "${idx + 1}",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = Color.White,
+                          modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
                       }
                     }
-                } else base
+                  }
+                }
               }
+            }
+          }
+
+          // Floating Pill Dock matching reference screenshot style
+          val visibleActions =
+            state.preferences.toolbarActionOrder.filterNot {
+              it in state.preferences.hiddenToolbarActions
+            }
+          val showBarLabels =
+            state.preferences.toolbarLabelMode == ToolbarLabelMode.ICON_AND_LABEL
+          val useCompactBar = state.preferences.compactToolbar
+          val useRounded = state.preferences.iconStyle == IconPackStyle.ROUNDED
+
+          Surface(
+            shape = CircleShape,
+            color = pillSurfaceColor,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, pillContentColor.copy(alpha = 0.08f)),
           ) {
-            val containerWidthPx =
-              with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx().toInt() }
-            val baseRenderWidthPx = containerWidthPx.coerceIn(720, 1280)
-            val zoomedRenderWidthPx = (baseRenderWidthPx * 1.55f).toInt().coerceAtMost(1920)
-            val effectiveRenderWidthPx =
-              if (settledZoomTier > 0) zoomedRenderWidthPx else baseRenderWidthPx
-
-            // Preload adjacent pages silently so scrolling feels instant
-            LaunchedEffect(state.currentPage, baseRenderWidthPx) {
-              viewModel.preloadAdjacentPages(state.currentPage, baseRenderWidthPx)
-            }
-
-            val pageRenderModifier =
-              Modifier.graphicsLayer {
-                scaleX = localZoom
-                scaleY = localZoom
-                translationX = panX
-                translationY = panY
-              }
-
-            val layoutDir =
-              if (state.preferences.layoutDirectionPref == LayoutDirectionPref.RTL) LayoutDirection.Rtl
-              else LayoutDirection.Ltr
-            CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
-              if (state.readingDirection == ReadingDirection.VERTICAL &&
-                  state.pageLayout == PageLayoutMode.CONTINUOUS) {
-                LazyColumn(
-                  state = listState,
-                  modifier = Modifier.fillMaxSize().then(pageRenderModifier),
-                  contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp),
-                  verticalArrangement = Arrangement.spacedBy(state.preferences.pageSpacingDp.dp),
+            Row(
+              modifier =
+                Modifier.horizontalScroll(rememberScrollState())
+                  .padding(horizontal = 10.dp, vertical = if (useCompactBar) 2.dp else 4.dp),
+              horizontalArrangement = Arrangement.spacedBy(if (useCompactBar) 2.dp else 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              visibleActions.forEach { action ->
+                val isActive =
+                  (action == ReaderToolbarAction.BOOKMARK && isBookmarked) ||
+                    (action == ReaderToolbarAction.THUMBNAILS && showThumbnailsStrip)
+                val onActionClick: () -> Unit = {
+                  when (action) {
+                    ReaderToolbarAction.THUMBNAILS ->
+                      showThumbnailsStrip = !showThumbnailsStrip
+                    ReaderToolbarAction.DIRECTION -> viewModel.toggleReadingDirection()
+                    ReaderToolbarAction.LAYOUT -> viewModel.togglePageLayout()
+                    ReaderToolbarAction.ZOOM ->
+                      if (state.fitModeLabel == "Fit Width") viewModel.fitPage()
+                      else viewModel.fitWidth()
+                    ReaderToolbarAction.BOOKMARK -> viewModel.toggleBookmarkCurrentPage()
+                    ReaderToolbarAction.SEARCH -> showSearchSheet = true
+                    ReaderToolbarAction.EDIT -> viewModel.setEditMode(!state.isEditMode)
+                    ReaderToolbarAction.ROTATE -> viewModel.rotateCurrentOrAllPages(allPages = false)
+                    ReaderToolbarAction.FULLSCREEN -> viewModel.toggleFullScreen()
+                    ReaderToolbarAction.PRINT -> viewModel.printDocument(context)
+                    ReaderToolbarAction.SHARE ->
+                      viewModel.shareIntent()?.let { intent ->
+                        context.startActivity(Intent.createChooser(intent, "Share PDF"))
+                      }
+                  }
+                }
+                Column(
                   horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier.padding(horizontal = if (showBarLabels) 4.dp else 0.dp),
                 ) {
-                  items(state.pageCount, key = { it }) { pageIdx ->
-                    val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
-                    val targetWidth =
-                      if (pageIdx == state.currentPage) effectiveRenderWidthPx else baseRenderWidthPx
-                    PdfPageWithEditorCard(
-                      pageIndex = pageIdx,
-                      aspectRatio = ratio,
-                      renderWidthPx = targetWidth,
-                      darkReadingMode = state.darkReadingMode,
-                      state = state,
-                      viewModel = viewModel,
-                      onRequestAddTextAt = { x, y -> pendingTextPos = x to y },
-                      onRequestAddNoteAt = { x, y -> pendingNotePos = x to y },
-                      onRequestAddStampAt = { x, y -> pendingStampPos = x to y },
-                      onStickyNoteClick = { viewingNote = it },
+                  IconButton(onClick = onActionClick) {
+                    Icon(
+                      imageVector = iconForToolbarAction(action, useRounded),
+                      contentDescription = action.label,
+                      tint =
+                        if (isActive) MaterialTheme.colorScheme.primary
+                        else pillContentColor,
+                      modifier = Modifier.size(if (useCompactBar) 20.dp else 22.dp),
+                    )
+                  }
+                  if (showBarLabels) {
+                    Text(
+                      text =
+                        if (action == ReaderToolbarAction.ZOOM) "${(state.zoom * 100).toInt()}%"
+                        else action.label,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = pillMutedColor,
+                      maxLines = 1,
+                      modifier = Modifier.padding(bottom = 4.dp),
                     )
                   }
                 }
-              } else {
-                HorizontalPager(
-                  state = pagerState,
-                  pageSpacing = state.preferences.pageSpacingDp.dp,
-                  modifier = Modifier.fillMaxSize().then(pageRenderModifier),
-                ) { pageIdx ->
-                  val ratio = state.pageAspectRatios.getOrElse(pageIdx) { 0.707f }
-                  val targetWidth =
-                    if (pageIdx == state.currentPage) effectiveRenderWidthPx else baseRenderWidthPx
-                  Box(
-                    modifier = Modifier.fillMaxSize().padding(12.dp),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    PdfPageWithEditorCard(
-                      pageIndex = pageIdx,
-                      aspectRatio = ratio,
-                      renderWidthPx = targetWidth,
-                      darkReadingMode = state.darkReadingMode,
-                      state = state,
-                      viewModel = viewModel,
-                      onRequestAddTextAt = { x, y -> pendingTextPos = x to y },
-                      onRequestAddNoteAt = { x, y -> pendingNotePos = x to y },
-                      onRequestAddStampAt = { x, y -> pendingStampPos = x to y },
-                      onStickyNoteClick = { viewingNote = it },
-                    )
-                  }
-                }
-              }
-            }
-          }
-
-          if (state.preferences.showPageNumbers && state.pageCount > 0) {
-            Surface(
-              modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-              shape = MaterialTheme.shapes.small,
-              color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.82f),
-            ) {
-              Text(
-                text = "${state.currentPage + 1} / ${state.pageCount}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.inverseOnSurface,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-              )
-            }
-          }
-
-          if (state.fullScreen) {
-            Surface(
-              modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
-              shape = CircleShape,
-              color = Color.Black.copy(alpha = 0.6f),
-            ) {
-              IconButton(onClick = viewModel::toggleFullScreen) {
-                Icon(
-                  Icons.Rounded.FullscreenExit,
-                  contentDescription = "Exit full screen",
-                  tint = Color.White,
-                )
               }
             }
           }
         }
       }
+    }
 
-      if (state.isSavingEdits) {
-        Box(
-          modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 6.dp) {
-            Row(
-              modifier = Modifier.padding(20.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              CircularProgressIndicator(modifier = Modifier.size(24.dp))
-              Text("Saving PDF changes...")
-            }
+    SnackbarHost(
+      hostState = snackbarHostState,
+      modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp),
+    )
+
+    if (state.isSavingEdits) {
+      Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp) {
+          Row(
+            modifier = Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            Text("Saving PDF changes...")
           }
         }
       }
@@ -1307,8 +1397,8 @@ private fun PdfPageWithEditorCard(
 ) {
   Surface(
     modifier = Modifier.fillMaxWidth().aspectRatio(aspectRatio.coerceIn(0.4f, 2.2f)),
-    shape = RoundedCornerShape(4.dp),
-    shadowElevation = 3.dp,
+    shape = RoundedCornerShape(6.dp),
+    shadowElevation = 2.dp,
     color = Color.White,
   ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1379,9 +1469,9 @@ private fun PdfPageBitmapView(
           ColorFilter.colorMatrix(
             ColorMatrix(
               floatArrayOf(
-                -1f, 0f, 0f, 0f, 240f,
-                0f, -1f, 0f, 0f, 240f,
-                0f, 0f, -1f, 0f, 240f,
+                -0.88f, 0f, 0f, 0f, 236f,
+                0f, -0.89f, 0f, 0f, 229f,
+                0f, 0f, -0.90f, 0f, 218f,
                 0f, 0f, 0f, 1f, 0f,
               )
             )

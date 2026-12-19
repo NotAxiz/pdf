@@ -41,12 +41,12 @@ val SageOnTertiaryDark = Color(0xFF063830)
 val SageContainerDark = Color(0xFF185249)
 val SageOnContainerDark = Color(0xFFB8EFE3)
 
-val InkBackgroundDark = Color(0xFF111417)
-val InkSurfaceDark = Color(0xFF181C20)
-val InkSurfaceVariantDark = Color(0xFF252A30)
-val PaperOnBackgroundDark = Color(0xFFE7E8EA)
-val PaperSecondaryDark = Color(0xFFA7AFB8)
-val OutlineDark = Color(0xFF3A4149)
+val InkBackgroundDark = Color(0xFF141210)
+val InkSurfaceDark = Color(0xFF1B1815)
+val InkSurfaceVariantDark = Color(0xFF2B2621)
+val PaperOnBackgroundDark = Color(0xFFF1ECE4)
+val PaperSecondaryDark = Color(0xFFB3ABA0)
+val OutlineDark = Color(0xFF3E3831)
 
 enum class AccentPreset(
   val label: String,
@@ -55,11 +55,11 @@ enum class AccentPreset(
   val containerLight: Color,
   val containerDark: Color,
 ) {
-  SLATE_NAVY("Slate Navy", Color(0xFF1B3B5A), Color(0xFFA4C9EE), Color(0xFFD6E4F3), Color(0xFF1D4164)),
-  TERRACOTTA("Editorial Coral", Color(0xFFB53D24), Color(0xFFFFB4A3), Color(0xFFFFDAD2), Color(0xFF802210)),
-  FOREST_SAGE("Forest Sage", Color(0xFF236459), Color(0xFF8CD5C7), Color(0xFFB8EFE3), Color(0xFF154A41)),
-  INDIGO_INK("Indigo Ink", Color(0xFF3949AB), Color(0xFFB9C3FF), Color(0xFFDDE1FF), Color(0xFF253282)),
-  AMBER_OCHRE("Amber Ochre", Color(0xFF8F5400), Color(0xFFFFB96C), Color(0xFFFFDDB8), Color(0xFF683B00)),
-  PLUM_VIOLET("Plum Berry", Color(0xFF6B3878), Color(0xFFE7B8F5), Color(0xFFF7D8FF), Color(0xFF52235F)),
-  CUSTOM("Custom", Color(0xFF1B3B5A), Color(0xFFA4C9EE), Color(0xFFD6E4F3), Color(0xFF1D4164)),
+  SLATE_NAVY("Warm Sand", Color(0xFF6B5335), Color(0xFFEADCC6), Color(0xFFF1E6D6), Color(0xFF3E3325)),
+  TERRACOTTA("Coral", Color(0xFFB53D24), Color(0xFFFFB4A3), Color(0xFFFFDAD2), Color(0xFF6D2618)),
+  FOREST_SAGE("Sage", Color(0xFF236459), Color(0xFF8CD5C7), Color(0xFFB8EFE3), Color(0xFF1B453E)),
+  INDIGO_INK("Slate Blue", Color(0xFF3949AB), Color(0xFFB9C3FF), Color(0xFFDDE1FF), Color(0xFF29315F)),
+  AMBER_OCHRE("Amber", Color(0xFF8F5400), Color(0xFFFFC580), Color(0xFFFFDDB8), Color(0xFF56340C)),
+  PLUM_VIOLET("Plum", Color(0xFF6B3878), Color(0xFFE7B8F5), Color(0xFFF7D8FF), Color(0xFF472850)),
+  CUSTOM("Custom", Color(0xFF6B5335), Color(0xFFEADCC6), Color(0xFFF1E6D6), Color(0xFF3E3325)),
 }

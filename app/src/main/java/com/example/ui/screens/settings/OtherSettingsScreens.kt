@@ -1,41 +1,20 @@
 package com.example.ui.screens.settings
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Pin
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,11 +29,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.AppPreferences
 import com.example.domain.model.CompressionPreset
-import com.example.domain.model.ImageScaleMode
-import com.example.domain.model.OutputNamingPattern
-import com.example.domain.model.PageOrientation
 import com.example.domain.model.PdfPageSize
-import kotlin.math.roundToInt
 
 @Composable
 fun PdfProcessingSettingsContent(
@@ -64,117 +39,64 @@ fun PdfProcessingSettingsContent(
 ) {
   LazyColumn(
     modifier = modifier.fillMaxSize(),
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+    verticalArrangement = Arrangement.spacedBy(22.dp),
   ) {
-    item { ProcessingLayoutPreviewCard(prefs = prefs) }
-
     item {
-      PreferenceGroup(
-        title = "Compression & Image Export",
-        subtitle = "Default presets used when compressing PDFs or exporting pages",
-        icon = Icons.Rounded.Compress,
-      ) {
-        PreferenceChipGroup(
-          title = "Default compression preset",
+      PreferenceGroup(title = "Defaults") {
+        PreferenceSegmentedRow(
+          title = "Compression",
           subtitle = prefs.defaultCompressionPreset.description,
           options = CompressionPreset.entries,
           selected = prefs.defaultCompressionPreset,
-          labelFor = { it.label },
+          labelFor = {
+            when (it) {
+              CompressionPreset.LOW -> "Low"
+              CompressionPreset.RECOMMENDED -> "Balanced"
+              CompressionPreset.HIGH -> "Max"
+            }
+          },
           onSelect = viewModel::setDefaultCompressionPreset,
         )
         GroupDivider()
-        PreferenceChipGroup(
-          title = "Export image format",
+        PreferenceSegmentedRow(
+          title = "Page size",
+          options = PdfPageSize.entries,
+          selected = prefs.defaultPageSize,
+          labelFor = {
+            when (it) {
+              PdfPageSize.A4 -> "A4"
+              PdfPageSize.LETTER -> "Letter"
+              PdfPageSize.LEGAL -> "Legal"
+              PdfPageSize.FIT_IMAGE -> "Fit"
+            }
+          },
+          onSelect = viewModel::setDefaultPageSize,
+        )
+        GroupDivider()
+        PreferenceSegmentedRow(
+          title = "Image format",
           options = listOf("PNG", "JPG"),
           selected = prefs.defaultImageExportExt,
           labelFor = { it },
           onSelect = viewModel::setDefaultImageExportExt,
         )
-        GroupDivider()
-        PreferenceSliderRow(
-          title = "Image export & scan quality",
-          valueLabel = "${prefs.defaultImageQuality}%",
-          value = prefs.defaultImageQuality.toFloat(),
-          valueRange = 40f..100f,
-          onValueChange = { viewModel.setDefaultImageQuality(it.roundToInt()) },
-        )
       }
     }
 
     item {
-      PreferenceGroup(
-        title = "Page Geometry & Image Scaling",
-        subtitle = "Defaults for blank PDFs, Image-to-PDF conversion & scans",
-        icon = Icons.Rounded.PhotoLibrary,
-      ) {
-        PreferenceChipGroup(
-          title = "Default page size",
-          options = PdfPageSize.entries,
-          selected = prefs.defaultPageSize,
-          labelFor = { it.label.substringBefore(" (") },
-          onSelect = viewModel::setDefaultPageSize,
-        )
-        GroupDivider()
-        PreferenceChipGroup(
-          title = "Page orientation",
-          options = PageOrientation.entries,
-          selected = prefs.defaultOrientation,
-          labelFor = { it.label },
-          onSelect = viewModel::setDefaultOrientation,
-        )
-        GroupDivider()
-        PreferenceSliderRow(
-          title = "Default page margins",
-          valueLabel = "${prefs.defaultMarginPt.roundToInt()} pt",
-          value = prefs.defaultMarginPt,
-          valueRange = 0f..64f,
-          onValueChange = { viewModel.setDefaultMarginPt(it.roundToInt().toFloat()) },
-        )
-        GroupDivider()
-        PreferenceChipGroup(
-          title = "Image scaling behavior",
-          options = ImageScaleMode.entries,
-          selected = prefs.defaultImageScaleMode,
-          labelFor = { it.label },
-          onSelect = viewModel::setDefaultImageScaleMode,
-        )
-      }
-    }
-
-    item {
-      PreferenceGroup(
-        title = "Output Files & Safety",
-        subtitle = "Naming pattern, copy safety & auto-launch options",
-        icon = Icons.Rounded.Description,
-      ) {
-        PreferenceChipGroup(
-          title = "Output naming pattern",
-          options = OutputNamingPattern.entries,
-          selected = prefs.outputNamingPattern,
-          labelFor = { it.label },
-          onSelect = viewModel::setOutputNamingPattern,
-        )
-        GroupDivider()
+      PreferenceGroup(title = "Output") {
         PreferenceSwitchRow(
-          title = "Preserve original files",
-          subtitle = "Always write processed PDFs as new workspace copies",
+          title = "Keep original file",
+          subtitle = "Save edits as a new copy",
           checked = prefs.preserveOriginals,
           onCheckedChange = viewModel::setPreserveOriginals,
         )
         GroupDivider()
         PreferenceSwitchRow(
-          title = "Auto-open processed PDF",
-          subtitle = "Jump straight into the PDF Reader when a tool finishes",
+          title = "Open PDF when done",
           checked = prefs.autoOpenProcessedPdf,
           onCheckedChange = viewModel::setAutoOpenProcessedPdf,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "Confirm before overwriting",
-          subtitle = "Show confirmation before replacing any existing output file",
-          checked = prefs.confirmBeforeOverwrite,
-          onCheckedChange = viewModel::setConfirmBeforeOverwrite,
         )
       }
     }
@@ -194,20 +116,16 @@ fun PrivacySecuritySettingsContent(
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+    verticalArrangement = Arrangement.spacedBy(22.dp),
   ) {
     item {
-      PreferenceGroup(
-        title = "App Access Lock",
-        subtitle = "Gate app launch and resume with a local salted PIN or device biometrics",
-        icon = Icons.Rounded.Lock,
-      ) {
+      PreferenceGroup(title = "App lock") {
         PreferenceSwitchRow(
-          title = "Enable App Lock",
+          title = "Require lock",
           subtitle =
-            if (prefs.appPinHash.isNullOrBlank()) "Configure a 4-8 digit PIN below first"
-            else "Require authentication when opening or resuming FolioPDF",
+            if (prefs.appPinHash.isNullOrBlank()) "Set a PIN first"
+            else "Ask when opening app",
           checked = prefs.appLockEnabled,
           onCheckedChange = { want ->
             if (want && prefs.appPinHash.isNullOrBlank()) {
@@ -220,18 +138,16 @@ fun PrivacySecuritySettingsContent(
         )
         GroupDivider()
         PreferenceActionRow(
-          title = if (prefs.appPinHash.isNullOrBlank()) "Set App PIN" else "Change App PIN",
-          subtitle = "Local SHA-256 salted PIN access gate (does not encrypt filesystem)",
+          title = if (prefs.appPinHash.isNullOrBlank()) "Set PIN" else "Change PIN",
           leadingIcon = Icons.Rounded.Pin,
-          trailingBadge = if (prefs.appPinHash.isNullOrBlank()) "Not Set" else "Active",
+          trailingBadge = if (prefs.appPinHash.isNullOrBlank()) "Off" else "Set",
           onClick = { showPinDialog = true },
           testTag = "privacy_set_pin_btn",
         )
         if (!prefs.appPinHash.isNullOrBlank()) {
           GroupDivider()
           PreferenceActionRow(
-            title = "Remove PIN & Disable Lock",
-            subtitle = "Clear stored PIN hash and turn off app lock",
+            title = "Remove PIN",
             destructive = true,
             onClick = viewModel::disableAppLock,
           )
@@ -240,54 +156,34 @@ fun PrivacySecuritySettingsContent(
         PreferenceSwitchRow(
           title = "Biometric unlock",
           subtitle =
-            if (state.biometricAvailable) "Use fingerprint or face unlock with PIN fallback"
-            else "No biometric credentials enrolled on this device",
+            if (state.biometricAvailable) "Fingerprint or face"
+            else "Not set up on device",
           checked = prefs.biometricUnlockEnabled,
           enabled = state.biometricAvailable && !prefs.appPinHash.isNullOrBlank(),
           onCheckedChange = viewModel::setBiometricUnlockEnabled,
-        )
-        GroupDivider()
-        PreferenceChipGroup(
-          title = "Auto-lock after backgrounding",
-          options = listOf(0, 30, 60, 300),
-          selected = prefs.autoLockTimeoutSec,
-          labelFor = {
-            when (it) {
-              0 -> "Immediately"
-              60 -> "1 min"
-              300 -> "5 min"
-              else -> "${it}s"
-            }
-          },
-          onSelect = viewModel::setAutoLockTimeoutSec,
         )
       }
     }
 
     item {
-      PreferenceGroup(
-        title = "Document Privacy & Cleanup",
-        subtitle = "Mask thumbnails, confirm external files, and clear traces",
-        icon = Icons.Rounded.Shield,
-      ) {
+      PreferenceGroup(title = "Privacy") {
         PreferenceSwitchRow(
-          title = "Hide sensitive thumbnails",
-          subtitle = "Show neutral placeholders instead of page previews",
+          title = "Hide thumbnails",
+          subtitle = "Use plain icons instead of previews",
           checked = prefs.hideSensitiveThumbnails,
           onCheckedChange = viewModel::setHideSensitiveThumbnails,
         )
         GroupDivider()
         PreferenceActionRow(
-          title = "Clear recent documents history",
-          subtitle = "Reset 'Recently Opened' timestamps without deleting your PDFs",
+          title = "Clear recent history",
+          subtitle = "Keeps all PDF files safe",
           leadingIcon = Icons.Rounded.History,
           onClick = { showClearRecentsDialog = true },
           testTag = "privacy_clear_recents",
         )
         GroupDivider()
         PreferenceActionRow(
-          title = "Clear temporary processing files",
-          subtitle = "Delete working cache used during merge, compress & OCR",
+          title = "Clear temp files",
           leadingIcon = Icons.Rounded.CleaningServices,
           onClick = { showClearTempDialog = true },
         )
@@ -301,17 +197,13 @@ fun PrivacySecuritySettingsContent(
     var err by remember { mutableStateOf<String?>(null) }
     AlertDialog(
       onDismissRequest = { showPinDialog = false },
-      title = { Text("Configure App PIN") },
+      title = { Text("App PIN") },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text(
-            text = "Enter a 4 to 8 digit PIN used to gate access to FolioPDF.",
-            style = MaterialTheme.typography.bodySmall,
-          )
           OutlinedTextField(
             value = pin1,
             onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) pin1 = it },
-            label = { Text("New PIN") },
+            label = { Text("New PIN (4–8 digits)") },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             singleLine = true,
@@ -335,8 +227,8 @@ fun PrivacySecuritySettingsContent(
         Button(
           onClick = {
             when {
-              pin1.length < 4 -> err = "PIN must be at least 4 digits"
-              pin1 != pin2 -> err = "PIN entries do not match"
+              pin1.length < 4 -> err = "Enter at least 4 digits"
+              pin1 != pin2 -> err = "PINs don't match"
               else -> {
                 viewModel.setPinAndEnableLock(pin1)
                 showPinDialog = false
@@ -344,7 +236,7 @@ fun PrivacySecuritySettingsContent(
             }
           },
           modifier = Modifier.testTag("pin_save_btn"),
-        ) { Text("Save PIN") }
+        ) { Text("Save") }
       },
       dismissButton = { TextButton(onClick = { showPinDialog = false }) { Text("Cancel") } },
     )
@@ -353,8 +245,8 @@ fun PrivacySecuritySettingsContent(
   if (showClearRecentsDialog) {
     AlertDialog(
       onDismissRequest = { showClearRecentsDialog = false },
-      title = { Text("Clear Recent History?") },
-      text = { Text("All PDF files remain in your workspace; only 'Recently Opened' records are cleared.") },
+      title = { Text("Clear recent history?") },
+      text = { Text("Your PDFs won't be deleted.") },
       confirmButton = {
         Button(
           onClick = {
@@ -370,126 +262,17 @@ fun PrivacySecuritySettingsContent(
   if (showClearTempDialog) {
     AlertDialog(
       onDismissRequest = { showClearTempDialog = false },
-      title = { Text("Clear Temp Cache?") },
-      text = { Text("Removes temporary scratch files safely without affecting saved PDFs.") },
+      title = { Text("Clear temp files?") },
+      text = { Text("Removes temporary scratch files only.") },
       confirmButton = {
         Button(
           onClick = {
             viewModel.clearTempFiles()
             showClearTempDialog = false
           }
-        ) { Text("Clear Temp") }
+        ) { Text("Clear") }
       },
       dismissButton = { TextButton(onClick = { showClearTempDialog = false }) { Text("Cancel") } },
     )
-  }
-}
-
-@Composable
-fun NotificationsSettingsContent(
-  prefs: AppPreferences,
-  state: SettingsUiState,
-  viewModel: SettingsViewModel,
-  modifier: Modifier = Modifier,
-) {
-  val permLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-      viewModel.refreshSystemMetrics()
-    }
-
-  LazyColumn(
-    modifier = modifier.fillMaxSize(),
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.notificationPermissionGranted) {
-      item {
-        Surface(
-          shape = MaterialTheme.shapes.large,
-          color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-              Text(
-                text = "Notifications Permission Needed",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-              )
-              Text(
-                text = "Grant Android notification permission so task alerts can appear.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-              )
-            }
-            FilledTonalButton(
-              onClick = { permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-            ) {
-              Text("Allow")
-            }
-          }
-        }
-      }
-    }
-
-    item {
-      PreferenceGroup(
-        title = "Task & Processing Alerts",
-        subtitle = "Choose which workspace events trigger notifications",
-        icon =
-          if (state.notificationPermissionGranted) Icons.Rounded.NotificationsActive
-          else Icons.Rounded.NotificationsOff,
-        trailing = {
-          OutlinedButton(onClick = viewModel::sendTestNotification) {
-            Text("Test")
-          }
-        },
-      ) {
-        PreferenceSwitchRow(
-          title = "PDF processing completed",
-          subtitle = "Notify when merge, split, compress, or protect finishes",
-          checked = prefs.notifyProcessingCompleted,
-          onCheckedChange = viewModel::setNotifyProcessingCompleted,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "PDF processing failed",
-          subtitle = "Alert immediately if a batch job encounters an error",
-          checked = prefs.notifyProcessingFailed,
-          onCheckedChange = viewModel::setNotifyProcessingFailed,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "OCR completed",
-          subtitle = "Notify when searchable text recognition finishes",
-          checked = prefs.notifyOcrCompleted,
-          onCheckedChange = viewModel::setNotifyOcrCompleted,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "Conversion completed",
-          subtitle = "Notify when DOCX, HTML, Image, or Text exports finish",
-          checked = prefs.notifyConversionCompleted,
-          onCheckedChange = viewModel::setNotifyConversionCompleted,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "Background task progress",
-          subtitle = "Show ongoing progress alerts for multi-file batches",
-          checked = prefs.notifyBackgroundProgress,
-          onCheckedChange = viewModel::setNotifyBackgroundProgress,
-        )
-        GroupDivider()
-        PreferenceSwitchRow(
-          title = "Low storage & cache warnings",
-          subtitle = "Warn before free device storage or cache limits run low",
-          checked = prefs.notifyStorageWarnings,
-          onCheckedChange = viewModel::setNotifyStorageWarnings,
-        )
-      }
-    }
   }
 }

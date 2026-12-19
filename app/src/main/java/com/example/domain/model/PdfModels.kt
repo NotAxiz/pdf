@@ -310,7 +310,7 @@ data class StorageUsageInfo(
 data class AppPreferences(
   // 1. Appearance & Personalization
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
-  val dynamicColors: Boolean = false,
+  val dynamicColors: Boolean = true,
   val accentPreset: AccentPreset = AccentPreset.SLATE_NAVY,
   val customPrimaryArgb: Long = 0xFF1B3B5AL,
   val customBackgroundArgb: Long? = null,
@@ -319,7 +319,7 @@ data class AppPreferences(
   val componentShapeStyle: ComponentShapeStyle = ComponentShapeStyle.ROUNDED,
   val cardStyle: CardAppearanceStyle = CardAppearanceStyle.FILLED,
   val buttonStyle: ButtonAppearanceStyle = ButtonAppearanceStyle.FILLED,
-  val navBarStyle: NavBarStyle = NavBarStyle.LABELED,
+  val navBarStyle: NavBarStyle = NavBarStyle.FLOATING,
   val toolbarStyle: ToolbarAppearanceStyle = ToolbarAppearanceStyle.SURFACE,
   val iconStyle: IconPackStyle = IconPackStyle.ROUNDED,
   val uiDensity: UiDensity = UiDensity.COMFORTABLE,
@@ -331,7 +331,7 @@ data class AppPreferences(
   val pageLayout: PageLayoutMode = PageLayoutMode.CONTINUOUS,
   val pageTransition: PageTransitionStyle = PageTransitionStyle.SLIDE,
   val layoutDirectionPref: LayoutDirectionPref = LayoutDirectionPref.LTR,
-  val pageSpacingDp: Int = 12,
+  val pageSpacingDp: Int = 8,
   val readerReadingMode: ReaderReadingMode = ReaderReadingMode.STANDARD,
   val customPdfBgArgb: Long = 0xFFFFFFFFL,
   val customPdfTextTintArgb: Long = 0xFF191C1FL,

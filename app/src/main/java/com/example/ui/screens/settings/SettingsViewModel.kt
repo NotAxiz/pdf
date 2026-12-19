@@ -139,11 +139,15 @@ class SettingsViewModel @Inject constructor(
     _statusMessage.value = null
   }
 
-  // --- Appearance Live Draft & Apply / Reset ---
+  // --- Appearance Live Updates & Reset ---
 
   fun updateAppearanceDraft(transform: (AppPreferences) -> AppPreferences) {
-    val base = _draftAppearance.value ?: _uiState.value.preferences
-    _draftAppearance.value = transform(base)
+    val next = transform(_uiState.value.preferences)
+    _draftAppearance.value = null
+    _uiState.update { it.copy(preferences = next, appearanceDraft = next, hasUnsavedAppearanceChanges = false) }
+    viewModelScope.launch {
+      preferencesRepository.saveAppearance(next)
+    }
   }
 
   fun applyAppearanceDraft() {
@@ -151,7 +155,7 @@ class SettingsViewModel @Inject constructor(
     viewModelScope.launch {
       preferencesRepository.saveAppearance(draft)
       _draftAppearance.value = null
-      _statusMessage.value = "Appearance theme applied"
+      _statusMessage.value = "Appearance saved"
     }
   }
 
@@ -162,13 +166,14 @@ class SettingsViewModel @Inject constructor(
   fun resetAppearanceColors() {
     updateAppearanceDraft {
       it.copy(
-        dynamicColors = false,
+        dynamicColors = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
         accentPreset = AccentPreset.SLATE_NAVY,
         customPrimaryArgb = 0xFF1B3B5AL,
         customBackgroundArgb = null,
         customSurfaceArgb = null,
       )
     }
+    _statusMessage.value = "Colors reset"
   }
 
   fun resetAllAppearance() {
@@ -564,10 +569,6 @@ class SettingsViewModel @Inject constructor(
           p[k.LAYOUT_DIRECTION] = def.layoutDirectionPref.name
           p[k.PAGE_SPACING_DP] = def.pageSpacingDp
           p[k.AUTO_FIT] = def.autoFit
-          _statusMessage.value = "PDF Reader layout reset to defaults"
-        }
-      SettingsCategory.READING_EXPERIENCE ->
-        mutatePrefs { p, k ->
           p[k.READER_READING_MODE] = def.readerReadingMode.name
           p[k.CUSTOM_PDF_BG_ARGB] = def.customPdfBgArgb
           p[k.CUSTOM_PDF_TEXT_ARGB] = def.customPdfTextTintArgb
@@ -582,7 +583,7 @@ class SettingsViewModel @Inject constructor(
           p[k.SHOW_BOOKMARKS_PANEL] = def.showBookmarksPanel
           p[k.READER_BRIGHTNESS] = def.readerBrightness
           p[k.DARK_READING_MODE] = def.darkReadingMode
-          _statusMessage.value = "Reading experience reset to defaults"
+          _statusMessage.value = "Reader reset to defaults"
         }
       SettingsCategory.TOOLBAR_CONTROLS ->
         mutatePrefs { p, k ->
@@ -592,7 +593,7 @@ class SettingsViewModel @Inject constructor(
           p[k.TOOLBAR_LABEL_MODE] = def.toolbarLabelMode.name
           p[k.COMPACT_TOOLBAR] = def.compactToolbar
           p[k.QUICK_ACTION_MENU] = def.quickActionMenuItems.joinToString(",") { it.name }
-          _statusMessage.value = "Toolbar & Controls reset to defaults"
+          _statusMessage.value = "Toolbar reset to defaults"
         }
       SettingsCategory.FILE_MANAGEMENT ->
         mutatePrefs { p, k ->
@@ -612,7 +613,7 @@ class SettingsViewModel @Inject constructor(
           p[k.RECENT_FILES_LIMIT] = def.recentFilesLimit
           p[k.DEFAULT_OPEN_BEHAVIOR] = def.defaultOpenBehavior.name
           p[k.CONFIRM_BEFORE_DELETE] = def.confirmBeforeDelete
-          _statusMessage.value = "File Management settings reset"
+          _statusMessage.value = "Files settings reset"
         }
       SettingsCategory.PDF_PROCESSING ->
         mutatePrefs { p, k ->
@@ -627,23 +628,13 @@ class SettingsViewModel @Inject constructor(
           p[k.PRESERVE_ORIGINALS] = def.preserveOriginals
           p[k.AUTO_OPEN_PROCESSED] = def.autoOpenProcessedPdf
           p[k.CONFIRM_OVERWRITE] = def.confirmBeforeOverwrite
-          _statusMessage.value = "PDF Processing defaults restored"
+          _statusMessage.value = "PDF defaults restored"
         }
       SettingsCategory.PRIVACY_SECURITY ->
         mutatePrefs { p, k ->
           p[k.AUTO_LOCK_TIMEOUT] = def.autoLockTimeoutSec
           p[k.HIDE_SENSITIVE_THUMBS] = def.hideSensitiveThumbnails
           _statusMessage.value = "Privacy options reset (PIN preserved)"
-        }
-      SettingsCategory.NOTIFICATIONS ->
-        mutatePrefs { p, k ->
-          p[k.NOTIFY_DONE] = def.notifyProcessingCompleted
-          p[k.NOTIFY_FAILED] = def.notifyProcessingFailed
-          p[k.NOTIFY_OCR] = def.notifyOcrCompleted
-          p[k.NOTIFY_CONVERT] = def.notifyConversionCompleted
-          p[k.NOTIFY_PROGRESS] = def.notifyBackgroundProgress
-          p[k.NOTIFY_STORAGE] = def.notifyStorageWarnings
-          _statusMessage.value = "Notification preferences restored"
         }
       SettingsCategory.STORAGE_PERFORMANCE ->
         mutatePrefs { p, k ->
@@ -653,18 +644,13 @@ class SettingsViewModel @Inject constructor(
           p[k.THUMBNAIL_CACHE_MB] = def.thumbnailCacheMb
           p[k.MEMORY_OPTIMIZATION] = def.memoryOptimization
           p[k.BATTERY_SAFE_WORK] = def.batterySafeBackgroundWork
-          _statusMessage.value = "Storage & Performance reset"
-        }
-      SettingsCategory.ACCESSIBILITY ->
-        mutatePrefs { p, k ->
-          p[k.FONT_SCALE_MULT] = def.fontScaleMultiplier
-          p[k.UI_DENSITY] = def.uiDensity.name
-          p[k.LARGER_TOUCH_TARGETS] = def.largerTouchTargets
-          p[k.HIGH_CONTRAST_MODE] = def.highContrastMode
-          p[k.REDUCE_ANIMATIONS] = def.reduceAnimations
-          p[k.HAPTIC_FEEDBACK] = def.hapticFeedbackEnabled
-          p[k.IMPROVED_ICON_LABELS] = def.improvedIconLabels
-          _statusMessage.value = "Accessibility settings reset"
+          p[k.NOTIFY_DONE] = def.notifyProcessingCompleted
+          p[k.NOTIFY_FAILED] = def.notifyProcessingFailed
+          p[k.NOTIFY_OCR] = def.notifyOcrCompleted
+          p[k.NOTIFY_CONVERT] = def.notifyConversionCompleted
+          p[k.NOTIFY_PROGRESS] = def.notifyBackgroundProgress
+          p[k.NOTIFY_STORAGE] = def.notifyStorageWarnings
+          _statusMessage.value = "Storage & alerts reset"
         }
       SettingsCategory.ABOUT -> resetAllSettings()
     }
